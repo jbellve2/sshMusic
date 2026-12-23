@@ -4,6 +4,12 @@ Aplicació Android per connectar-se a un servidor **SSH/SFTP** (amb host, usuari
 
 Feta amb Kotlin, Jetpack Compose, JSch (SSH/SFTP) i Media3/ExoPlayer. Pensada per funcionar a **Android 12 o superior** (`minSdk 31`, `targetSdk 36`).
 
+## Captures de pantalla
+
+| Connexió al servidor | Reproductor al mòbil | Android Auto al cotxe |
+| :---: | :---: | :---: |
+| ![Pantalla de connexió](images/01-menu.jpg) | ![Explorador de carpetes i reproductor](images/02-reproductorMobil.png) | ![Reproducció a Android Auto](images/03-androidAuto.png) |
+
 ## Funcionalitats
 
 - Formulari de connexió amb **servidor, port (22 per defecte), usuari, contrasenya i carpeta remota inicial opcional**.
@@ -63,17 +69,19 @@ Si el telèfon mostra **«No s'ha instal·lat l'aplicació»**:
 
 ### Android Auto
 
-> **Important per a APKs instal·lats fora de Google Play (com aquest):** Android Auto només mostra apps de mitjans instal·lades manualment si tens activada l'opció **«Fonts desconegudes»** (*Unknown sources*) de la configuració de desenvolupador. Si no està activada, l'app funciona al telèfon però no apareix al cotxe.
+> **Important per a APKs instal·lats fora de Google Play (com aquest):** Android Auto només mostra apps de mitjans instal·lades manualment si tens activada l'opció **«Fonts desconegudes»** (*Unknown sources*) de la configuració de desenvolupador. Si no està activada, l'app funciona al telèfon però no apareix al cotxe. **Aquesta és la causa més habitual quan l'app no surt al cotxe** i s'ha de fer un sol cop (es pot desactivar en actualitzar Android Auto).
 
-1. Al telèfon, obre la configuració d'**Android Auto** → **Veure més** (o la secció «Quant a») i toca **Versió** 10 vegades fins que s'activi el mode desenvolupador.
-2. Torna enrere, obre el menú **⋮** → **Configuració per a desenvolupadors** i activa **Fonts desconegudes**.
-3. Opcionalment, a **Personalitza el llançador** (*Customize launcher*) comprova que **sshMusic** està marcat.
+Passos per activar les **fonts desconegudes** (provat amb Android Auto 18.2.664664):
+
+1. Al telèfon, obre la configuració d'**Android Auto** → **«Veure més»** / **«Quant a»** → toca **Versió** unes 10 vegades fins que aparegui el missatge de mode desenvolupador.
+2. Torna enrere, obre el menú **⋮** → **Configuració per a desenvolupadors** → activa **Fonts desconegudes**.
+3. Comprova-ho a **Personalitza el llançador** (*Customize launcher*): **sshMusic** ja hi ha d'aparèixer; marca'l si no ho està.
 4. Força la detenció d'Android Auto (Configuració → Aplicacions → Android Auto → Força la detenció), reconnecta el telèfon al cotxe (per cable o sense fil) i obre la pantalla de **mitjans** del cotxe.
 5. Tria **sshMusic** a la llista d'apps de mitjans, navega per les carpetes SFTP i tria un MP3. La reproducció continua amb els controls del cotxe i del volant.
 
 Notes:
 
-- Cada actualització d'Android Auto pot desactivar el mode desenvolupador i tornar a amagar «Fonts desconegudes»: si l'app desapareix després d'una actualització, torna a activar-ho.
+- Cada actualització d'Android Auto pot desactivar el mode desenvolupador i tornar a amagar «Fonts desconegudes»: si l'app desapareix després d'una actualització, repeteix els passos 1 i 2.
 - Android Auto 18.0 tenia una cursa interna que feia desaparèixer les apps de mitjans instal·lades manualment en algunes sessions (aproximadament 3 de cada 4); reconnectar o forçar la detenció d'Android Auto ho sol resoldre. Si passa sovint, una alternativa és instal·lar l'APK amb una eina que registri el Play Store com a instal·lador (p. ex. KingInstaller): llavors Android Auto l'accepta sense dependre de «Fonts desconegudes».
 - Perquè funcioni sense haver d'obrir abans l'app al telèfon, cal que hagis connectat alguna vegada amb **«Recorda la contrasenya»** marcat: el servei de reproducció recupera la configuració desada i es connecta sol. Si no hi ha cap sessió ni contrasenya desada, Android Auto mostrarà la biblioteca buida fins que connectis des de l'app.
 - Diagnòstic: `adb logcat -s SshMusicAuto` mostra les connexions acceptades o rebutjades (p. ex. `com.google.android.projection.gearhead`), i `adb logcat -s CAR.VALIDATOR` mostra si Android Auto rebutja el paquet.
@@ -126,8 +134,22 @@ app/src/main/java/vicent/Bellver/sshmusic/
 
 Requisits: JDK 17 o superior (provat amb JDK 21) i l'SDK d'Android amb la plataforma 36.1.
 
+### Amb Android Studio (Gradle > build)
+
+1. Obre la carpeta del projecte a Android Studio (**File → Open**).
+2. Espera que Gradle faci la sincronització inicial.
+3. Al menú, fes **Build → Build App Bundle(s) / APK(s) → Build APK(s)**. Quan acabi, clica **«locate»** a l'avís per obrir la carpeta de sortida.
+   - Alternativa des del panell **Gradle** (a la dreta): desplega **sshMusic → app → Tasks → build** i executa **assembleRelease** (APK optimitzat, el recomanat) o **assembleDebug**.
+4. L'APK queda a:
+   - release: `app/build/outputs/apk/release/app-release.apk` (la tasca `assembleRelease` el signa amb la clau de depuració per poder-lo instal·lar directament);
+   - debug: `app/build/outputs/apk/debug/app-debug.apk`.
+
+També pots executar-lo directament en un dispositiu o emulador Android 12+ amb el botó **Run** (▶).
+
+### Des de la línia d'ordres (Gradle Wrapper)
+
 ```powershell
-# Windows: APK recomanat (release optimitzat)
+# Windows: APK recomanat (release optimitzat, ~3,9 MB)
 .\gradlew.bat :app:assembleRelease
 
 # Linux / macOS
@@ -136,12 +158,16 @@ Requisits: JDK 17 o superior (provat amb JDK 21) i l'SDK d'Android amb la plataf
 
 Per desenvolupament també hi ha `:app:assembleDebug` (APK més gran, sense R8).
 
-També es pot obrir el projecte directament amb Android Studio i executar-lo en un dispositiu o emulador Android 12+.
-
 Tests unitaris (rutes remotes, filtre i parseig de noms):
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest
+```
+
+Lint (0 errors exigits):
+
+```powershell
+.\gradlew.bat :app:lintDebug
 ```
 
 ## Limitacions conegudes
@@ -154,7 +180,7 @@ Tests unitaris (rutes remotes, filtre i parseig de noms):
 - El buffer cobreix la cançó actual (fins a 2 minuts per endavant); per passar a la cançó següent durant una caiguda de cobertura cal que ja s'hagi descarregat o que torni la connexió.
 - La cerca per veu d'Android Auto no està implementada: es navega per carpetes i es reprodueix des de la biblioteca.
 - Les apps instal·lades fora de Google Play depenen de l'opció «Fonts desconegudes» d'Android Auto i de la validació d'apps del sistema; Android Auto 18.x pot amagar-les temporalment per una cursa interna (vegeu la secció d'Android Auto).
-- No s'ha pogut provar en un dispositiu Android Auto real ni en emulador; la integració s'ha verificat compilant, passant lint/tests i revisant el manifest fusionat.
+- S'ha provat en un cotxe real amb Android Auto 18.2.664664 (cal activar «Fonts desconegudes» perquè l'app aparegui); no s'ha provat en emulador ni en altres versions d'Android Auto.
 
 ## Llicència
 
