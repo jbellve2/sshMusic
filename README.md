@@ -24,13 +24,15 @@ Feta amb Kotlin, Jetpack Compose, JSch (SSH/SFTP) i Media3/ExoPlayer. Pensada pe
 
 ## Instal·lació ràpida
 
-L'APK de depuració ja compilat és a:
+L'APK recomanat ja compilat és a l'arrel del projecte:
 
 ```
-app/build/outputs/apk/debug/app-debug.apk
+sshMusic.apk
 ```
 
-També n'hi ha una còpia a l'arrel del projecte: `sshMusic-debug.apk`.
+És la versió **release** optimitzada amb R8 (uns **3,9 MB**, en lloc dels ~63 MB de la de depuració), signada amb la mateixa clau de depuració per poder instal·lar-se com a actualització de les versions anteriors. No és per publicar a Google Play.
+
+També es pot generar amb `.\gradlew.bat :app:assembleRelease` (`app/build/outputs/apk/release/app-release.apk`). L'APK de depuració (`app/build/outputs/apk/debug/app-debug.apk`) continua sent molt més gran i triga més a instal·lar-se.
 
 Per instal·lar-lo en un Android 12+:
 
@@ -38,8 +40,14 @@ Per instal·lar-lo en un Android 12+:
 2. O bé, amb el telèfon connectat per USB i la depuració USB activada:
 
 ```powershell
-adb install -r sshMusic-debug.apk
+adb install -r sshMusic.apk
 ```
+
+Si el telèfon mostra **«No s'ha instal·lat l'aplicació»**:
+
+- Comprova que hi hagi prou espai lliure: la memòria cau de les cançons pot arribar a ocupar 512 MB. Allibera espai o esborra les dades de sshMusic (perdràs la contrasenya desada).
+- Amb `adb install -r sshMusic.apk` veuràs el motiu exacte (`INSTALL_FAILED_...`). Si és `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, desinstal·la abans la versió anterior i torna a instal·lar.
+- Si Google Play Protect bloqueja la instal·lació, tria **«Instal·la igualment»** o desactiva temporalment l'anàlisi d'apps.
 
 ## Ús
 
@@ -119,12 +127,14 @@ app/src/main/java/vicent/Bellver/sshmusic/
 Requisits: JDK 17 o superior (provat amb JDK 21) i l'SDK d'Android amb la plataforma 36.1.
 
 ```powershell
-# Windows
-.\gradlew.bat :app:assembleDebug
+# Windows: APK recomanat (release optimitzat)
+.\gradlew.bat :app:assembleRelease
 
 # Linux / macOS
-./gradlew :app:assembleDebug
+./gradlew :app:assembleRelease
 ```
+
+Per desenvolupament també hi ha `:app:assembleDebug` (APK més gran, sense R8).
 
 També es pot obrir el projecte directament amb Android Studio i executar-lo en un dispositiu o emulador Android 12+.
 
