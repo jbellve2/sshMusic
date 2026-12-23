@@ -1,0 +1,476 @@
+package vicent.Bellver.sshmusic.ui
+
+import android.app.Application
+import android.content.ComponentName
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import vicent.Bellver.sshmusic.SshMusicApplication
+import vicent.Bellver.sshmusic.data.ConnectionForm
+import vicent.Bellver.sshmusic.data.SettingsStore
+import vicent.Bellver.sshmusic.playback.PlaybackService
+import vicent.Bellver.sshmusic.playback.folderDisplayName
+import vicent.Bellver.sshmusic.playback.parseTrackMetadata
+import vicent.Bellver.sshmusic.playback.sftpTrackUri
+import vicent.Bellver.sshmusic.ssh.ConnectionRequest
+import vicent.Bellver.sshmusic.ssh.RemoteEntry
+import vicent.Bellver.sshmusic.ssh.SshState
+import vicent.Bellver.sshmusic.ssh.filterEntries
+import vicent.Bellver.sshmusic.ssh.parentRemotePath
+import java.io.IOException
+
+data class BrowserUiState(
+    val entries: List<RemoteEntry> = emptyList(),
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null
+)
+
+data class PlayerUiState(
+    val hasMedia: Boolean = false,
+    val currentMediaId: String? = null,
+    val title: String = "",
+    val artist: String? = null,
+    val album: String? = null,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val playWhenReady: Boolean = false,
+    val positionMs: Long = 0L,
+    val bufferedMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val hasPrevious: Boolean = false,
+    val hasNext: Boolean = false,
+    val errorMessage: String? = null
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as SshMusicApplication
+    private val settingsStore = SettingsStore(application)
+    private val controllerFuture: ListenableFuture<MediaController>
+    private var controller: MediaController? = null
+    private var browserJob: Job? = null
+
+    val sshManager = app.sshManager
+    val sshState = sshManager.state
+
+    var form by mutableStateOf(settingsStore.loadForm())
+        private set
+    var formError by mutableStateOf<String?>(null)
+        private set
+    var knownHostsNotice by mutableStateOf<String?>(null)
+        private set
+
+    var currentPath by mutableStateOf<String?>(null)
+        private set
+    var filter by mutableStateOf("")
+        private set
+    var browser by mutableStateOf(BrowserUiState())
+        private set
+
+    var playerState by mutableStateOf(PlayerUiState())
+        private set
+    var controllerReady by mutableStateOf(false)
+        private set
+    private var playbackError by mutableStateOf<String?>(null)
+
+    private val playerListener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            syncPlayerState()
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            playbackError = friendlyPlaybackError(error)
+            syncPlayerState()
+        }
+    }
+
+    init {
+        val sessionToken = SessionToken(
+            application,
+            ComponentName(application, PlaybackService::class.java)
+        )
+        controllerFuture = MediaController.Builder(application, sessionToken).buildAsync()
+        controllerFuture.addListener(
+            {
+                try {
+                    val connectedController = controllerFuture.get()
+                    controller = connectedController
+                    connectedController.addListener(playerListener)
+                    controllerReady = true
+                    syncPlayerState()
+                } catch (_: Exception) {
+                    playbackError = "No s'ha pogut iniciar el reproductor."
+                    syncPlayerState()
+                }
+            },
+            ContextCompat.getMainExecutor(application)
+        )
+
+        viewModelScope.launch {
+            sshManager.state.collect { state ->
+                when (state) {
+                    is SshState.Connected -> {
+                        if (currentPath == null) {
+                            loadDirectory(state.startPath, resetFilter = true)
+                        }
+                    }
+
+                    is SshState.Disconnected, is SshState.Failed -> {
+                        browserJob?.cancel()
+                        currentPath = null
+                        filter = ""
+                        browser = BrowserUiState()
+                    }
+
+                    is SshState.Connecting -> Unit
+                }
+            }
+        }
+
+        // Actualitza la posició mentre sona música perquè la barra de progrés es mogui.
+        viewModelScope.launch {
+            while (isActive) {
+                val c = controller
+                if (c != null && playerState.hasMedia &&
+                    (playerState.isPlaying || playerState.isBuffering)
+                ) {
+                    val duration = playerState.durationMs
+                    val position = c.currentPosition.coerceAtLeast(0L)
+                    val buffered = c.bufferedPosition.coerceAtLeast(0L)
+                    playerState = playerState.copy(
+                        positionMs = if (duration > 0) position.coerceAtMost(duration) else position,
+                        bufferedMs = if (duration > 0) buffered.coerceAtMost(duration) else buffered
+                    )
+                }
+                delay(250)
+            }
+        }
+    }
+
+    // --- Formulari de connexió ------------------------------------------------------------
+
+    fun updateForm(newForm: ConnectionForm) {
+        form = newForm
+        formError = null
+    }
+
+    fun connect() {
+        if (sshState.value is SshState.Connecting) return
+
+        val rawHost = form.host.trim().removePrefix("ssh://").trim()
+        val host = rawHost.trimEnd('/')
+        val port = form.port.toIntOrNull()
+        val username = form.username.trim()
+        val password = form.password
+
+        val validationError = when {
+            host.isBlank() -> "Introdueix el servidor (host o adreça IP)."
+            host.any { it.isWhitespace() } -> "El servidor no pot contenir espais."
+            rawHost.contains('/') ->
+                "Introdueix només el servidor, sense cap ruta."
+            port == null || port !in 1..65535 -> "El port ha de ser un número entre 1 i 65535."
+            username.isBlank() -> "Introdueix el nom d'usuari."
+            password.isEmpty() -> "Introdueix la contrasenya."
+            else -> null
+        }
+        if (validationError != null) {
+            formError = validationError
+            return
+        }
+
+        formError = null
+        knownHostsNotice = null
+        val cleanForm = form.copy(host = host, username = username)
+        settingsStore.saveForm(cleanForm)
+
+        stopPlayback()
+        browserJob?.cancel()
+        currentPath = null
+        filter = ""
+        browser = BrowserUiState()
+
+        val request = ConnectionRequest(
+            host = host,
+            port = port!!,
+            username = username,
+            password = password,
+            startPath = form.remotePath.trim()
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            sshManager.connect(request)
+        }
+    }
+
+    fun disconnect() {
+        stopPlayback()
+        viewModelScope.launch(Dispatchers.IO) {
+            sshManager.disconnect()
+        }
+    }
+
+    fun clearKnownHosts() {
+        sshManager.clearKnownHosts()
+        knownHostsNotice = "S'han esborrat les claus de servidor desades."
+    }
+
+    // --- Navegació SFTP -------------------------------------------------------------------
+
+    fun loadDirectory(path: String, resetFilter: Boolean) {
+        browserJob?.cancel()
+        if (resetFilter) filter = ""
+        browser = browser.copy(isLoading = true, errorMessage = null)
+        browserJob = viewModelScope.launch {
+            try {
+                val listing = withContext(Dispatchers.IO) { sshManager.listDirectory(path) }
+                currentPath = listing.path
+                browser = BrowserUiState(entries = listing.entries, isLoading = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                browser = browser.copy(
+                    isLoading = false,
+                    errorMessage = e.message ?: "No s'ha pogut llegir la carpeta."
+                )
+            }
+        }
+    }
+
+    fun openFolder(entry: RemoteEntry) {
+        if (entry.isDirectory) loadDirectory(entry.path, resetFilter = true)
+    }
+
+    fun navigateTo(path: String) {
+        if (path != currentPath) loadDirectory(path, resetFilter = true)
+    }
+
+    fun navigateUp() {
+        val path = currentPath ?: return
+        val parent = parentRemotePath(path)
+        if (parent != path) loadDirectory(parent, resetFilter = true)
+    }
+
+    fun refresh() {
+        val path = currentPath ?: return
+        loadDirectory(path, resetFilter = false)
+    }
+
+    fun retryLoad() {
+        val path = currentPath
+            ?: (sshState.value as? SshState.Connected)?.startPath
+            ?: return
+        loadDirectory(path, resetFilter = currentPath == null)
+    }
+
+    fun dismissBrowserError() {
+        browser = browser.copy(errorMessage = null)
+    }
+
+    fun onFilterChange(value: String) {
+        filter = value
+    }
+
+    fun clearFilter() {
+        filter = ""
+    }
+
+    // --- Reproducció ----------------------------------------------------------------------
+
+    /**
+     * Reprodueix [entry] dins de la cua de MP3 visibles (respectant el filtre de cerca).
+     */
+    fun playVisibleTrack(entry: RemoteEntry) {
+        val queue = filterEntries(browser.entries, filter)
+        playTrack(entry, queue)
+    }
+
+    /**
+     * Reprodueix [entry] dins de la cua indicada.
+     */
+    fun playTrack(entry: RemoteEntry, queue: List<RemoteEntry>) {
+        val c = controller ?: return
+        val tracks = queue.filter { !it.isDirectory }
+        if (tracks.isEmpty()) return
+
+        val startIndex = tracks.indexOfFirst { it.path == entry.path }.let { if (it >= 0) it else 0 }
+        val folderName = currentPath?.let(::folderDisplayName) ?: "Música remota"
+        val items = tracks.map { mediaItemFor(it, folderName) }
+
+        playbackError = null
+        c.setMediaItems(items, startIndex, 0L)
+        c.prepare()
+        c.play()
+        syncPlayerState()
+    }
+
+    private fun mediaItemFor(entry: RemoteEntry, folderName: String): MediaItem {
+        val info = parseTrackMetadata(entry.name)
+        val metadataBuilder = MediaMetadata.Builder()
+            .setTitle(info.title)
+            .setAlbumTitle(folderName)
+            .setDisplayTitle(
+                if (info.artist != null) "${info.artist} - ${info.title}" else info.title
+            )
+        if (info.artist != null) {
+            metadataBuilder.setArtist(info.artist)
+        }
+        return MediaItem.Builder()
+            .setUri(sftpTrackUri(entry.path))
+            .setMediaId(entry.path)
+            .setMimeType(MimeTypes.AUDIO_MPEG)
+            .setMediaMetadata(metadataBuilder.build())
+            .build()
+    }
+
+    fun togglePlayPause() {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) return
+
+        when {
+            c.playbackState == Player.STATE_IDLE -> {
+                playbackError = null
+                c.prepare()
+                c.play()
+            }
+
+            c.playbackState == Player.STATE_ENDED -> {
+                playbackError = null
+                c.seekTo(0, 0L)
+                c.play()
+            }
+
+            c.playWhenReady -> c.pause()
+            else -> c.play()
+        }
+        syncPlayerState()
+    }
+
+    fun nextTrack() {
+        val c = controller ?: return
+        if (c.hasNextMediaItem()) c.seekToNextMediaItem()
+    }
+
+    fun previousTrack() {
+        val c = controller ?: return
+        if (c.currentPosition > 3_000L) {
+            c.seekTo(0L)
+        } else if (c.hasPreviousMediaItem()) {
+            c.seekToPreviousMediaItem()
+        } else {
+            c.seekTo(0L)
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val c = controller ?: return
+        val duration = playerState.durationMs
+        val target = if (duration > 0) positionMs.coerceIn(0L, duration) else positionMs.coerceAtLeast(0L)
+        playbackError = null
+        c.seekTo(target)
+        playerState = playerState.copy(positionMs = target, errorMessage = null)
+    }
+
+    fun retryPlayback() {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) return
+        playbackError = null
+        c.prepare()
+        c.play()
+        syncPlayerState()
+    }
+
+    fun stopPlayback() {
+        val c = controller
+        playbackError = null
+        c?.stop()
+        c?.clearMediaItems()
+        playerState = PlayerUiState()
+    }
+
+    private fun syncPlayerState() {
+        val c = controller ?: run {
+            playerState = PlayerUiState(errorMessage = playbackError)
+            return
+        }
+        val item = c.currentMediaItem
+        val metadata = c.mediaMetadata
+        val rawDuration = c.duration
+        val duration = if (rawDuration == C.TIME_UNSET || rawDuration < 0L) 0L else rawDuration
+        val rawPosition = c.currentPosition.coerceAtLeast(0L)
+        val position = if (duration > 0L) rawPosition.coerceAtMost(duration) else rawPosition
+        val rawBuffered = c.bufferedPosition.coerceAtLeast(0L)
+        val buffered = if (duration > 0L) rawBuffered.coerceAtMost(duration) else rawBuffered
+        val hasMedia = item != null && c.mediaItemCount > 0
+        val fallbackTitle = item?.mediaId
+            ?.substringAfterLast('/')
+            ?.substringBeforeLast('.')
+            .orEmpty()
+
+        playerState = PlayerUiState(
+            hasMedia = hasMedia,
+            currentMediaId = item?.mediaId,
+            title = metadata.title?.toString()?.takeIf { it.isNotBlank() } ?: fallbackTitle,
+            artist = metadata.artist?.toString()?.takeIf { it.isNotBlank() },
+            album = metadata.albumTitle?.toString()?.takeIf { it.isNotBlank() },
+            isPlaying = c.isPlaying,
+            isBuffering = c.playbackState == Player.STATE_BUFFERING,
+            playWhenReady = c.playWhenReady,
+            positionMs = position,
+            bufferedMs = buffered,
+            durationMs = duration,
+            hasPrevious = c.hasPreviousMediaItem(),
+            hasNext = c.hasNextMediaItem(),
+            errorMessage = playbackError
+        )
+    }
+
+    private fun friendlyPlaybackError(error: PlaybackException): String {
+        val ioCause = generateSequence<Throwable>(error.cause) { it.cause }
+            .filterIsInstance<IOException>()
+            .firstOrNull { !it.message.isNullOrBlank() && it.message != "Source error" }
+        if (ioCause?.message != null) return ioCause.message!!
+
+        return when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ->
+                "No s'ha pogut connectar amb el servidor SSH."
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+                "Temps d'espera exhaurit en llegir el fitxer."
+            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
+                "El fitxer ja no existeix al servidor."
+            PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
+                "No tens permisos per llegir aquest fitxer."
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ->
+                "Aquest fitxer MP3 no es pot descodificar."
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ->
+                "El fitxer no té un format MP3 vàlid."
+            else -> "No s'ha pogut reproduir el fitxer."
+        }
+    }
+
+    override fun onCleared() {
+        controller?.removeListener(playerListener)
+        MediaController.releaseFuture(controllerFuture)
+        super.onCleared()
+    }
+}

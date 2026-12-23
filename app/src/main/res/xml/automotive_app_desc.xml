@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Declara que sshMusic és una app de mitjans per a Android Auto (pantalla del cotxe).
+-->
+<automotiveApp>
+    <uses name="media" />
+</automotiveApp>

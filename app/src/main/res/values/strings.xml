@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">sshMusic</string>
+    <string name="notification_channel_name">Reproducció de música</string>
+</resources>

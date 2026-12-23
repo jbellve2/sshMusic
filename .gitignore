@@ -1,0 +1,37 @@
+# --- Gradle / Android Studio ---
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures/
+.cxx/
+.externalNativeBuild/
+*.hprof
+
+# --- Artefactes de compilació i APKs (es publiquen com a releases) ---
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.jar.tmp
+
+# --- Claus i secrets de signatura ---
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+signing.properties
+
+# --- Sistema i editors ---
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+.vscode/
