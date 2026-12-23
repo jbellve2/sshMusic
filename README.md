@@ -146,6 +146,12 @@ Tests unitaris (rutes remotes, filtre i parseig de noms):
 - Les apps instal·lades fora de Google Play depenen de l'opció «Fonts desconegudes» d'Android Auto i de la validació d'apps del sistema; Android Auto 18.x pot amagar-les temporalment per una cursa interna (vegeu la secció d'Android Auto).
 - No s'ha pogut provar en un dispositiu Android Auto real ni en emulador; la integració s'ha verificat compilant, passant lint/tests i revisant el manifest fusionat.
 
+## Llicència
+
+Aquest projecte es distribueix sota la llicència **MIT**. Consulta el fitxer [`LICENSE`](LICENSE).
+
+Copyright (c) 2026 Vicent Bellver.
+
 ## Repositori
 
 Codi font: <https://github.com/jbellve2/sshMusic>
