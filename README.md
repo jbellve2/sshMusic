@@ -1,5 +1,12 @@
 # sshMusic
 
+[![Llenguatge: Kotlin](https://img.shields.io/badge/Llenguatge-Kotlin-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Plataforma: Android 12+](https://img.shields.io/badge/Plataforma-Android%2012%2B%20(API%2031%2B)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
+[![Android Auto](https://img.shields.io/badge/Android%20Auto-compatible-4285F4)](#android-auto)
+[![Compilació: Gradle](https://img.shields.io/badge/Compilació-Gradle-02303A?logo=gradle&logoColor=white)](#compilació)
+![Versió: 1.1](https://img.shields.io/badge/Versió-1.1-blue)
+[![Llicència: MIT](https://img.shields.io/badge/Llicència-MIT-yellow.svg)](LICENSE)
+
 Aplicació Android per connectar-se a un servidor **SSH/SFTP** (amb host, usuari, contrasenya i **port configurable**) i reproduir en *streaming* la música **.mp3** que hi tens guardada, sense descarregar-la al telèfon.
 
 Feta amb Kotlin, Jetpack Compose, JSch (SSH/SFTP) i Media3/ExoPlayer. Pensada per funcionar a **Android 12 o superior** (`minSdk 31`, `targetSdk 36`).
