@@ -1,4 +1,4 @@
-﻿package vicent.Bellver.sshmusic.playback
+package vicent.Bellver.sshmusic.playback
 
 import android.util.Log
 import androidx.media3.common.C
@@ -76,6 +76,9 @@ class AutoLibraryCallback(
         browser: MediaSession.ControllerInfo,
         mediaId: String
     ): ListenableFuture<LibraryResult<MediaItem>> {
+        if (isRandomId(mediaId)) {
+            return Futures.immediateFuture(LibraryResult.ofItem(randomItem(randomPathFromId(mediaId)), null))
+        }
         if (mediaId == ROOT_ID || isFolderId(mediaId)) {
             val item = when {
                 mediaId == ROOT_ID -> rootItem()
@@ -86,7 +89,10 @@ class AutoLibraryCallback(
         if (isTrackId(mediaId)) {
             return executor.submit(Callable {
                 val folder = parentRemotePath(mediaId)
-                val cover = loadCoverBytes(findCoverForFolder(folder))
+                val cover = loadCoverBytes(findCoverForFolder(folder)) ?: CoverArtFetcher.fetch(
+                    album = albumName(folder),
+                    artist = parseTrackMetadata(mediaId.substringAfterLast('/')).artist
+                )
                 LibraryResult.ofItem(trackItem(mediaId, albumName(folder), cover), null)
             })
         }
@@ -135,12 +141,19 @@ class AutoLibraryCallback(
             val coverCache = HashMap<String, ByteArray?>()
             mediaItems.map { item ->
                 val id = item.mediaId
-                if (needsResolution(item) && isTrackId(id)) {
-                    val folder = parentRemotePath(id)
-                    val cover = coverCache.getOrPut(folder) { loadCoverBytes(findCoverForFolder(folder)) }
-                    trackItem(id, albumName(folder), cover)
-                } else {
-                    item
+                when {
+                    isRandomId(id) -> randomItem(randomPathFromId(id))
+                    needsResolution(item) && isTrackId(id) -> {
+                        val folder = parentRemotePath(id)
+                        val cover = coverCache.getOrPut(folder) {
+                            loadCoverBytes(findCoverForFolder(folder)) ?: CoverArtFetcher.fetch(
+                                album = albumName(folder),
+                                artist = parseTrackMetadata(id.substringAfterLast('/')).artist
+                            )
+                        }
+                        trackItem(id, albumName(folder), cover)
+                    }
+                    else -> item
                 }
             }
         })
@@ -161,13 +174,26 @@ class AutoLibraryCallback(
         if (mediaItems.size == 1) {
             val item = mediaItems[0]
             val id = item.mediaId
+            if (isRandomId(id)) {
+                return executor.submit(Callable {
+                    val queue = buildRandomQueue(randomPathFromId(id))
+                    if (queue.isEmpty()) {
+                        MediaSession.MediaItemsWithStartPosition(emptyList(), C.INDEX_UNSET, C.TIME_UNSET)
+                    } else {
+                        MediaSession.MediaItemsWithStartPosition(queue, 0, C.TIME_UNSET)
+                    }
+                })
+            }
             if (needsResolution(item) && isTrackId(id)) {
                 return executor.submit(Callable {
                     val queue = buildFolderQueue(id)
                     val index = queue.indexOfFirst { it.mediaId == id }
                     if (queue.isEmpty() || index < 0) {
                         val folder = parentRemotePath(id)
-                        val cover = loadCoverBytes(findCoverForFolder(folder))
+                        val cover = loadCoverBytes(findCoverForFolder(folder)) ?: CoverArtFetcher.fetch(
+                            album = albumName(folder),
+                            artist = parseTrackMetadata(id.substringAfterLast('/')).artist
+                        )
                         MediaSession.MediaItemsWithStartPosition(
                             listOf(trackItem(id, albumName(folder), cover)),
                             C.INDEX_UNSET,
@@ -225,8 +251,16 @@ class AutoLibraryCallback(
         }
         val listing = sshManager.listDirectory(remotePath)
         val album = albumName(listing.path)
-        val cover = loadCoverBytes(listing.coverPath)
-        return listing.entries.map { entry -> itemForEntry(entry, album, cover) }
+        val cover = loadCoverBytes(listing.coverPath) ?: CoverArtFetcher.fetch(
+            album = album,
+            artist = listing.entries.firstNotNullOfOrNull { if (!it.isDirectory) parseTrackMetadata(it.name).artist else null }
+        )
+        val items = ArrayList<MediaItem>(listing.entries.size + 1)
+        if (listing.entries.isNotEmpty()) {
+            items += randomItem(listing.path)
+        }
+        listing.entries.mapTo(items) { entry -> itemForEntry(entry, album, cover) }
+        return items
     }
 
     private fun buildFolderQueue(trackPath: String): List<MediaItem> {
@@ -234,7 +268,10 @@ class AutoLibraryCallback(
         return try {
             val listing = sshManager.listDirectory(parentRemotePath(trackPath))
             val album = albumName(listing.path)
-            val cover = loadCoverBytes(listing.coverPath)
+            val cover = loadCoverBytes(listing.coverPath) ?: CoverArtFetcher.fetch(
+                album = album,
+                artist = listing.entries.firstNotNullOfOrNull { if (!it.isDirectory) parseTrackMetadata(it.name).artist else null }
+            )
             listing.entries
                 .filter { !it.isDirectory }
                 .map { entry -> trackItem(entry.path, album, cover) }
@@ -324,8 +361,50 @@ class AutoLibraryCallback(
 
     private fun isFolderId(id: String): Boolean = id.startsWith("/")
 
+    private fun randomIdFor(path: String): String = "$RANDOM_PREFIX$path"
+    private fun isRandomId(id: String): Boolean = id.startsWith(RANDOM_PREFIX)
+    private fun randomPathFromId(id: String): String = id.removePrefix(RANDOM_PREFIX).ifBlank { "/" }
+
+    private fun randomItem(path: String): MediaItem {
+        val name = if (path == "/") ROOT_TITLE else folderDisplayName(path)
+        return MediaItem.Builder()
+            .setMediaId(randomIdFor(path))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle("Aleatori: $name")
+                    .setArtist("Reprodueix cançons aleatòries d'aquesta carpeta")
+                    .setIsBrowsable(false)
+                    .setIsPlayable(true)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_PLAYLIST)
+                    .build()
+            )
+            .build()
+    }
+
+    private fun buildRandomQueue(path: String): List<MediaItem> {
+        if (!sshManager.ensureConnectedFromSaved()) return emptyList()
+        return try {
+            val tracks = sshManager.collectMp3Files(path).shuffled()
+            val coverCache = HashMap<String, ByteArray?>()
+            tracks.map { track ->
+                val key = track.coverPath ?: "folder:"
+                val cover = coverCache.getOrPut(key) {
+                    loadCoverBytes(track.coverPath) ?: CoverArtFetcher.fetch(
+                        album = albumName(track.folderPath),
+                        artist = parseTrackMetadata(track.entry.name).artist
+                    )
+                }
+                trackItem(track.entry.path, albumName(track.folderPath), cover)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "No s'ha pogut construir la cua aleatòria de $path", e)
+            emptyList()
+        }
+    }
+
     companion object {
         const val ROOT_ID = "root"
+        private const val RANDOM_PREFIX = "random://"
         private const val ROOT_TITLE = "Música remota"
         private const val TAG = "SshMusicAuto"
 

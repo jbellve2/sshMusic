@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import vicent.Bellver.sshmusic.SshMusicApplication
 import vicent.Bellver.sshmusic.data.ConnectionForm
 import vicent.Bellver.sshmusic.data.SettingsStore
+import vicent.Bellver.sshmusic.playback.CoverArtFetcher
 import vicent.Bellver.sshmusic.playback.PlaybackService
 import vicent.Bellver.sshmusic.playback.folderDisplayName
 import vicent.Bellver.sshmusic.playback.parseTrackMetadata
@@ -320,6 +321,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val coverBytes = withContext(Dispatchers.IO) {
                 cover?.let { runCatching { sshManager.readBytes(it) }.getOrNull() }
+                    ?: CoverArtFetcher.fetch(
+                        album = folderName,
+                        artist = tracks.firstNotNullOfOrNull { parseTrackMetadata(it.name).artist }
+                    )
             }
             val items = tracks.map { mediaItemFor(it, folderName, coverBytes) }
             playbackError = null
@@ -348,12 +353,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 val shuffled = tracks.shuffled()
-                val coverCache = HashMap<String, ByteArray?>()
                 val items = withContext(Dispatchers.IO) {
+                    val coverCache = HashMap<String, ByteArray?>()
                     shuffled.map { track ->
-                        val coverBytes = if (track.coverPath == null) null else {
-                            coverCache.getOrPut(track.coverPath) {
+                        val key = track.coverPath ?: "folder:"
+                        val coverBytes = coverCache.getOrPut(key) {
+                            if (track.coverPath != null) {
                                 runCatching { sshManager.readBytes(track.coverPath) }.getOrNull()
+                            } else {
+                                CoverArtFetcher.fetch(
+                                    album = folderDisplayName(track.folderPath),
+                                    artist = parseTrackMetadata(track.entry.name).artist
+                                )
                             }
                         }
                         mediaItemFor(track.entry, folderDisplayName(track.folderPath), coverBytes)
