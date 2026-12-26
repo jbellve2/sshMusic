@@ -143,8 +143,9 @@ class SshManager(context: Context) {
         settingsStore.clearKnownHosts()
     }
 
-    /**
+        /**
      * Llegeix el contingut d'una carpeta remota. Només retorna carpetes i fitxers .mp3.
+     * També detecta una imatge de caràtula (cover/folder/front...) per mostrar-la al reproductor.
      */
     fun listDirectory(path: String): RemoteListing = synchronized(controlLock) {
         val sftp = ensureControlLocked()
@@ -152,12 +153,13 @@ class SshManager(context: Context) {
             val realPath = normalizeRemotePath(sftp.realpath(path))
             val attrs = sftp.stat(realPath)
             if (!attrs.isDir) {
-                throw IOException("La ruta no és una carpeta: $realPath")
+                throw IOException("La ruta no és una carpeta: ")
             }
             sftp.cd(realPath)
             val rawEntries = sftp.ls(".")
 
             val entries = ArrayList<RemoteEntry>(rawEntries.size)
+            val imageNames = ArrayList<String>(4)
             for (entry in rawEntries) {
                 val name = entry.filename
                 if (name == "." || name == ".." || name.startsWith(".")) continue
@@ -176,6 +178,10 @@ class SshManager(context: Context) {
                     }
                 }
 
+                if (!isDirectory && isCoverImageName(name)) {
+                    imageNames += name
+                }
+
                 val isMp3 = !isDirectory && name.endsWith(".mp3", ignoreCase = true)
                 if (!isDirectory && !isMp3) continue
 
@@ -192,13 +198,35 @@ class SshManager(context: Context) {
                 compareBy<RemoteEntry> { !it.isDirectory }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
             )
-            RemoteListing(realPath, sorted)
+            val coverPath = pickCoverImage(imageNames)?.let { joinRemotePath(realPath, it) }
+            RemoteListing(realPath, sorted, coverPath)
         } catch (e: SftpException) {
             throw IOException(friendlySftpMessage(e, path), e)
         }
     }
-
     /**
+     * Recull recursivament els fitxers MP3 dins d'una carpeta (i les seves subcarpetes).
+     * Es limita a [maxItems] per evitar recorreguts massa grans.
+     */
+    fun collectMp3Files(path: String, maxItems: Int = 500): List<RemoteTrack> {
+        val result = ArrayList<RemoteTrack>()
+        val pending = ArrayDeque<String>()
+        pending.add(normalizeRemotePath(path))
+        while (pending.isNotEmpty() && result.size < maxItems) {
+            val dir = pending.removeFirst()
+            val listing = listDirectory(dir)
+            for (entry in listing.entries) {
+                if (entry.isDirectory) {
+                    pending.addLast(entry.path)
+                } else {
+                    result += RemoteTrack(entry = entry, folderPath = listing.path, coverPath = listing.coverPath)
+                    if (result.size >= maxItems) break
+                }
+            }
+        }
+        return result
+    }
+/**
      * Obre un flux de lectura sequential a partir de [offset] bytes. JSch envia la primera
      * petició SFTP directament a aquesta posició, cosa que permet cercar dins del MP3 sense
      * descarregar-lo sencer.
@@ -240,6 +268,27 @@ class SshManager(context: Context) {
         }
     }
 
+    /**
+     * Llegeix un fitxer petit sencer (p. ex. una caràtula). Limita la mida per seguretat.
+     */
+    fun readBytes(path: String, maxBytes: Int = 2 * 1024 * 1024): ByteArray {
+        val stream = openForRead(path, 0L)
+        try {
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val n = stream.input.read(buffer)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) throw IOException("La imatge de caràtula és massa gran.")
+                out.write(buffer, 0, n)
+            }
+            return out.toByteArray()
+        } finally {
+            stream.close()
+        }
+    }
     // --- Gestió interna de la sessió -----------------------------------------------------
 
     private fun ensureControlLocked(): ChannelSftp {

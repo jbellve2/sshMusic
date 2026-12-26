@@ -1,4 +1,4 @@
-package vicent.Bellver.sshmusic.playback
+﻿package vicent.Bellver.sshmusic.playback
 
 import android.util.Log
 import androidx.media3.common.C
@@ -76,17 +76,21 @@ class AutoLibraryCallback(
         browser: MediaSession.ControllerInfo,
         mediaId: String
     ): ListenableFuture<LibraryResult<MediaItem>> {
-        val item = when {
-            mediaId == ROOT_ID -> rootItem()
-            isTrackId(mediaId) -> trackItem(mediaId, albumName(parentRemotePath(mediaId)))
-            isFolderId(mediaId) -> folderItem(mediaId, folderDisplayName(mediaId))
-            else -> null
+        if (mediaId == ROOT_ID || isFolderId(mediaId)) {
+            val item = when {
+                mediaId == ROOT_ID -> rootItem()
+                else -> folderItem(mediaId, folderDisplayName(mediaId))
+            }
+            return Futures.immediateFuture(LibraryResult.ofItem(item, null))
         }
-        return if (item != null) {
-            Futures.immediateFuture(LibraryResult.ofItem(item, null))
-        } else {
-            Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+        if (isTrackId(mediaId)) {
+            return executor.submit(Callable {
+                val folder = parentRemotePath(mediaId)
+                val cover = loadCoverBytes(findCoverForFolder(folder))
+                LibraryResult.ofItem(trackItem(mediaId, albumName(folder), cover), null)
+            })
         }
+        return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
     }
 
     @UnstableApi
@@ -128,10 +132,13 @@ class AutoLibraryCallback(
             return Futures.immediateFuture(mediaItems)
         }
         return executor.submit(Callable {
+            val coverCache = HashMap<String, ByteArray?>()
             mediaItems.map { item ->
                 val id = item.mediaId
                 if (needsResolution(item) && isTrackId(id)) {
-                    trackItem(id, albumName(parentRemotePath(id)))
+                    val folder = parentRemotePath(id)
+                    val cover = coverCache.getOrPut(folder) { loadCoverBytes(findCoverForFolder(folder)) }
+                    trackItem(id, albumName(folder), cover)
                 } else {
                     item
                 }
@@ -159,8 +166,10 @@ class AutoLibraryCallback(
                     val queue = buildFolderQueue(id)
                     val index = queue.indexOfFirst { it.mediaId == id }
                     if (queue.isEmpty() || index < 0) {
+                        val folder = parentRemotePath(id)
+                        val cover = loadCoverBytes(findCoverForFolder(folder))
                         MediaSession.MediaItemsWithStartPosition(
-                            listOf(trackItem(id, albumName(parentRemotePath(id)))),
+                            listOf(trackItem(id, albumName(folder), cover)),
                             C.INDEX_UNSET,
                             C.TIME_UNSET
                         )
@@ -216,7 +225,8 @@ class AutoLibraryCallback(
         }
         val listing = sshManager.listDirectory(remotePath)
         val album = albumName(listing.path)
-        return listing.entries.map { entry -> itemForEntry(entry, album) }
+        val cover = loadCoverBytes(listing.coverPath)
+        return listing.entries.map { entry -> itemForEntry(entry, album, cover) }
     }
 
     private fun buildFolderQueue(trackPath: String): List<MediaItem> {
@@ -224,20 +234,21 @@ class AutoLibraryCallback(
         return try {
             val listing = sshManager.listDirectory(parentRemotePath(trackPath))
             val album = albumName(listing.path)
+            val cover = loadCoverBytes(listing.coverPath)
             listing.entries
                 .filter { !it.isDirectory }
-                .map { entry -> trackItem(entry.path, album) }
+                .map { entry -> trackItem(entry.path, album, cover) }
         } catch (e: Exception) {
             Log.w(TAG, "No s'ha pogut construir la cua de la carpeta de $trackPath", e)
             emptyList()
         }
     }
 
-    private fun itemForEntry(entry: RemoteEntry, album: String): MediaItem =
+    private fun itemForEntry(entry: RemoteEntry, album: String, cover: ByteArray?): MediaItem =
         if (entry.isDirectory) {
             folderItem(entry.path, entry.name)
         } else {
-            trackItem(entry.path, album)
+            trackItem(entry.path, album, cover)
         }
 
     private fun rootItem(): MediaItem {
@@ -272,7 +283,7 @@ class AutoLibraryCallback(
             )
             .build()
 
-    private fun trackItem(path: String, album: String): MediaItem {
+    private fun trackItem(path: String, album: String, artworkData: ByteArray? = null): MediaItem {
         val info = parseTrackMetadata(path.substringAfterLast('/'))
         val metadata = MediaMetadata.Builder()
             .setTitle(info.title)
@@ -284,17 +295,27 @@ class AutoLibraryCallback(
             .setIsBrowsable(false)
             .setIsPlayable(true)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-            .build()
+        if (artworkData != null) {
+            metadata.setArtworkData(artworkData, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+        }
         return MediaItem.Builder()
             .setUri(sftpTrackUri(path))
             .setMediaId(path)
             .setMimeType(MimeTypes.AUDIO_MPEG)
-            .setMediaMetadata(metadata)
+            .setMediaMetadata(metadata.build())
             .build()
     }
 
     private fun albumName(folderPath: String): String =
         if (folderPath == "/") ROOT_TITLE else folderDisplayName(folderPath)
+
+    private fun findCoverForFolder(folderPath: String): String? =
+        runCatching { sshManager.listDirectory(folderPath).coverPath }.getOrNull()
+
+    private fun loadCoverBytes(coverPath: String?): ByteArray? {
+        if (coverPath == null) return null
+        return runCatching { sshManager.readBytes(coverPath) }.getOrNull()
+    }
 
     private fun needsResolution(item: MediaItem): Boolean = item.localConfiguration == null
 

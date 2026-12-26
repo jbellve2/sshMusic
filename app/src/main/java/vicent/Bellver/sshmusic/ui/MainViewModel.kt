@@ -41,7 +41,8 @@ import java.io.IOException
 data class BrowserUiState(
     val entries: List<RemoteEntry> = emptyList(),
     val isLoading: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val coverPath: String? = null
 )
 
 data class PlayerUiState(
@@ -91,6 +92,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var controllerReady by mutableStateOf(false)
         private set
     private var playbackError by mutableStateOf<String?>(null)
+
+    var randomLoading by mutableStateOf(false)
+        private set
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -242,7 +246,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val listing = withContext(Dispatchers.IO) { sshManager.listDirectory(path) }
                 currentPath = listing.path
-                browser = BrowserUiState(entries = listing.entries, isLoading = false)
+                browser = BrowserUiState(entries = listing.entries, isLoading = false, coverPath = listing.coverPath)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -312,25 +316,80 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val startIndex = tracks.indexOfFirst { it.path == entry.path }.let { if (it >= 0) it else 0 }
         val folderName = currentPath?.let(::folderDisplayName) ?: "Música remota"
-        val items = tracks.map { mediaItemFor(it, folderName) }
-
-        playbackError = null
-        c.setMediaItems(items, startIndex, 0L)
-        c.prepare()
-        c.play()
-        syncPlayerState()
+        val cover = browser.coverPath
+        viewModelScope.launch {
+            val coverBytes = withContext(Dispatchers.IO) {
+                cover?.let { runCatching { sshManager.readBytes(it) }.getOrNull() }
+            }
+            val items = tracks.map { mediaItemFor(it, folderName, coverBytes) }
+            playbackError = null
+            c.shuffleModeEnabled = false
+            c.setMediaItems(items, startIndex, 0L)
+            c.prepare()
+            c.play()
+            syncPlayerState()
+        }
     }
 
-    private fun mediaItemFor(entry: RemoteEntry, folderName: String): MediaItem {
+    /**
+     * Reprodueix aleatòriament totes les cançons de la carpeta actual (incloent subcarpetes).
+     */
+    fun playRandom() {
+        val c = controller ?: return
+        val path = currentPath ?: return
+        if (randomLoading) return
+        randomLoading = true
+        browser = browser.copy(errorMessage = null)
+        viewModelScope.launch {
+            try {
+                val tracks = withContext(Dispatchers.IO) { sshManager.collectMp3Files(path) }
+                if (tracks.isEmpty()) {
+                    browser = browser.copy(errorMessage = "No s'ha trobat cap cançó MP3 en aquesta carpeta.")
+                    return@launch
+                }
+                val shuffled = tracks.shuffled()
+                val coverCache = HashMap<String, ByteArray?>()
+                val items = withContext(Dispatchers.IO) {
+                    shuffled.map { track ->
+                        val coverBytes = if (track.coverPath == null) null else {
+                            coverCache.getOrPut(track.coverPath) {
+                                runCatching { sshManager.readBytes(track.coverPath) }.getOrNull()
+                            }
+                        }
+                        mediaItemFor(track.entry, folderDisplayName(track.folderPath), coverBytes)
+                    }
+                }
+                playbackError = null
+                c.shuffleModeEnabled = false
+                c.setMediaItems(items, 0, 0L)
+                c.prepare()
+                c.play()
+                syncPlayerState()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                browser = browser.copy(
+                    errorMessage = e.message ?: "No s'han pogut carregar les cançons aleatòries."
+                )
+            } finally {
+                randomLoading = false
+            }
+        }
+    }
+
+    private fun mediaItemFor(entry: RemoteEntry, folderName: String, artworkData: ByteArray? = null): MediaItem {
         val info = parseTrackMetadata(entry.name)
         val metadataBuilder = MediaMetadata.Builder()
             .setTitle(info.title)
             .setAlbumTitle(folderName)
             .setDisplayTitle(
-                if (info.artist != null) "${info.artist} - ${info.title}" else info.title
+                if (info.artist != null) " - " else info.title
             )
         if (info.artist != null) {
             metadataBuilder.setArtist(info.artist)
+        }
+        if (artworkData != null) {
+            metadataBuilder.setArtworkData(artworkData, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
         }
         return MediaItem.Builder()
             .setUri(sftpTrackUri(entry.path))
@@ -339,7 +398,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .setMediaMetadata(metadataBuilder.build())
             .build()
     }
-
     fun togglePlayPause() {
         val c = controller ?: return
         if (c.mediaItemCount == 0) return

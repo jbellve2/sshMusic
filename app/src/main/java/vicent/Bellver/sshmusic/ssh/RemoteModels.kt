@@ -37,9 +37,17 @@ data class RemoteEntry(
 
 data class RemoteListing(
     val path: String,
-    val entries: List<RemoteEntry>
+    val entries: List<RemoteEntry>,
+    /** Ruta remota d'una imatge de caràtula trobada a la carpeta, si n'hi ha. */
+    val coverPath: String? = null
 )
 
+
+data class RemoteTrack(
+    val entry: RemoteEntry,
+    val folderPath: String,
+    val coverPath: String? = null
+)
 data class Breadcrumb(
     val label: String,
     val path: String,
@@ -101,6 +109,28 @@ fun filterEntries(entries: List<RemoteEntry>, query: String): List<RemoteEntry> 
     val needle = query.normalizedForSearch()
     if (needle.isEmpty()) return entries
     return entries.filter { it.name.normalizedForSearch().contains(needle) }
+}
+
+/** Nom de fitxer d'imatge que pot fer de caràtula. */
+fun isCoverImageName(name: String): Boolean {
+    val lower = name.lowercase(Locale.ROOT)
+    return lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
+        lower.endsWith(".png") || lower.endsWith(".webp")
+}
+
+/**
+ * Tria la millor imatge de caràtula d'una llista de noms de fitxer.
+ * Prioritza noms habituals (cover, folder, front, albumart...) i després qualsevol imatge.
+ */
+fun pickCoverImage(names: List<String>): String? {
+    val images = names.filter(::isCoverImageName)
+    if (images.isEmpty()) return null
+    val preferred = listOf("cover", "folder", "front", "albumart", "album", "thumb", "art")
+    return images.minByOrNull { name ->
+        val base = name.substringBeforeLast('.').lowercase(Locale.ROOT)
+        val priority = preferred.indexOfFirst { token -> base == token || base.startsWith(token) || base.contains(token) }
+        if (priority >= 0) priority else preferred.size
+    }
 }
 
 private fun String.normalizedForSearch(): String =

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -92,8 +93,10 @@ fun BrowserScreen(
     filter: String,
     playerState: PlayerUiState,
     controllerReady: Boolean,
+    randomLoading: Boolean,
     onOpenFolder: (RemoteEntry) -> Unit,
     onPlayTrack: (RemoteEntry) -> Unit,
+    onPlayRandom: () -> Unit,
     onNavigate: (String) -> Unit,
     onNavigateUp: () -> Unit,
     onRefresh: () -> Unit,
@@ -136,6 +139,8 @@ fun BrowserScreen(
             BrowserHeader(
                 connected = connected,
                 isLoading = browser.isLoading,
+                randomLoading = randomLoading,
+                onPlayRandom = onPlayRandom,
                 onRefresh = onRefresh,
                 onDisconnectRequest = { showDisconnectDialog = true }
             )
@@ -307,6 +312,8 @@ fun BrowserScreen(
 private fun BrowserHeader(
     connected: SshState.Connected,
     isLoading: Boolean,
+    randomLoading: Boolean,
+    onPlayRandom: () -> Unit,
     onRefresh: () -> Unit,
     onDisconnectRequest: () -> Unit
 ) {
@@ -361,6 +368,13 @@ private fun BrowserHeader(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+            }
+            IconButton(onClick = onPlayRandom, enabled = !isLoading && !randomLoading) {
+                if (randomLoading) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Rounded.Shuffle, contentDescription = "Reprodueix aleatòriament")
                 }
             }
             IconButton(onClick = onRefresh, enabled = !isLoading) {
@@ -509,7 +523,12 @@ private fun EntryRow(
     val subtitle = if (entry.isDirectory) {
         "Carpeta"
     } else {
-        listOfNotNull(info.artist, sizeText).joinToString(" · ")
+        val base = listOfNotNull(info.artist, sizeText).joinToString(" · ")
+        if (isCurrent) {
+            if (isPlaying) "Reproduint ara · " else "En pausa · "
+        } else {
+            base
+        }
     }
 
     Row(

@@ -4,7 +4,7 @@
 [![Plataforma: Android 12+](https://img.shields.io/badge/Plataforma-Android%2012%2B%20(API%2031%2B)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Android Auto](https://img.shields.io/badge/Android%20Auto-compatible-4285F4)](#android-auto)
 [![Compilació: Gradle](https://img.shields.io/badge/Compilació-Gradle-02303A?logo=gradle&logoColor=white)](#compilació)
-![Versió: 1.1](https://img.shields.io/badge/Versió-1.1-blue)
+![Versió: 2.0](https://img.shields.io/badge/Versi%C3%B3-2.0-blue)
 [![Llicència: MIT](https://img.shields.io/badge/Llicència-MIT-yellow.svg)](LICENSE)
 
 Aplicació Android per connectar-se a un servidor **SSH/SFTP** (amb host, usuari, contrasenya i **port configurable**) i reproduir en *streaming* la música **.mp3** que hi tens guardada, sense descarregar-la al telèfon.
@@ -30,6 +30,9 @@ Feta amb Kotlin, Jetpack Compose, JSch (SSH/SFTP) i Media3/ExoPlayer. Pensada pe
 - Reproducció **en streaming per SFTP**: cada lectura obre un canal SFTP independent i comença directament a la posició sol·licitada, de manera que es pot cercar dins del MP3 sense descarregar-lo sencer.
 - **Buffer i còpia en disc** per a connexions fluixes: ExoPlayer descarrega fins a **2 minuts per endavant** de la cançó actual i desa al disc (carpeta de memòria cau de l'app, fins a **512 MB**, amb esborrat LRU) tot el que ja ha llegit. Si es perd la cobertura, la reproducció continua des del buffer; els trossos ja desats es poden tornar a reproduir sense xarxa. El reproductor inferior mostra el percentatge de la cançó que ja és al buffer.
 - Cua amb tots els MP3 visibles de la carpeta: anterior, següent, pujar/baixar, barra de progrés, pausa i aturada.
+- **Reproducció aleatòria**: botó per reproduir a l'atzar totes les cançons de la carpeta actual, incloent les de les subcarpetes.
+- La cançó que s'està reproduint queda **ressaltada** al llistat.
+- Mostra la **caràtula** de la carpeta (Cover/folder/front/albumart...) quan els MP3 no tenen imatge incrustada.
 - **Reproducció en segon pla** amb un servei en primer pla (`MediaLibraryService` / `MediaSessionService`): continua sonant amb la pantalla apagada i apareix a la notificació i als controls multimèdia del sistema.
 - **Android Auto**: l'app apareix a la pantalla de mitjans del cotxe. Des del cotxe es poden navegar les mateixes carpetes SFTP i reproduir-ne els MP3 (amb la cua de la carpeta); els controls del volant i de la pantalla funcionen gràcies a la `MediaLibrarySession`. Si la contrasenya està desada, el servei es pot connectar sol en arrencar des d'Android Auto.
 - Títol i artista extrets del nom del fitxer (`Artista - Títol.mp3`).
