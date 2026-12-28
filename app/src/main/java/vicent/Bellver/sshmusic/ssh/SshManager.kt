@@ -223,20 +223,23 @@ class SshManager(context: Context) {
         while (pending.isNotEmpty() && result.size < maxItems && shouldContinue()) {
             val dir = pending.removeLast()
             val listing = listDirectory(dir)
+            // Les subcarpetes s'apilen en ordre aleatori perquè la primera cançó que es
+            // reprodueix pugui venir de qualsevol àlbum, no sempre de l'últim.
+            listing.entries
+                .filter { it.isDirectory }
+                .shuffled()
+                .forEach { pending.addLast(it.path) }
             val batch = ArrayList<RemoteTrack>()
             for (entry in listing.entries) {
-                if (entry.isDirectory) {
-                    pending.addLast(entry.path)
-                } else {
-                    val track = RemoteTrack(
-                        entry = entry,
-                        folderPath = listing.path,
-                        coverPath = listing.coverPath
-                    )
-                    result += track
-                    batch += track
-                    if (result.size >= maxItems) break
-                }
+                if (entry.isDirectory) continue
+                val track = RemoteTrack(
+                    entry = entry,
+                    folderPath = listing.path,
+                    coverPath = listing.coverPath
+                )
+                result += track
+                batch += track
+                if (result.size >= maxItems) break
             }
             if (batch.isNotEmpty()) onBatch?.invoke(batch)
         }

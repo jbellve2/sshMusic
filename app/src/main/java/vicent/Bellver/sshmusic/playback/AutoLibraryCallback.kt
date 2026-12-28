@@ -17,6 +17,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.ListeningExecutorService
 import vicent.Bellver.sshmusic.ssh.RemoteEntry
+import vicent.Bellver.sshmusic.ssh.RemoteTrack
 import vicent.Bellver.sshmusic.ssh.SshManager
 import vicent.Bellver.sshmusic.ssh.SshState
 import vicent.Bellver.sshmusic.ssh.parentRemotePath
@@ -176,10 +177,11 @@ class AutoLibraryCallback(
             val id = item.mediaId
             if (isRandomId(id)) {
                 return executor.submit(Callable {
-                    val queue = buildRandomQueue(randomPathFromId(id))
-                    if (queue.isEmpty()) {
+                    val tracks = collectRandomTracks(randomPathFromId(id))
+                    if (tracks.isEmpty()) {
                         MediaSession.MediaItemsWithStartPosition(emptyList(), C.INDEX_UNSET, C.TIME_UNSET)
                     } else {
+                        val queue = buildRandomQueue(tracks)
                         MediaSession.MediaItemsWithStartPosition(queue, 0, C.TIME_UNSET)
                     }
                 })
@@ -274,7 +276,10 @@ class AutoLibraryCallback(
             )
             listing.entries
                 .filter { !it.isDirectory }
-                .map { entry -> trackItem(entry.path, album, cover) }
+                .map { entry ->
+                    // Només la pista seleccionada porta la imatge; la resta es carreguen al sonar.
+                    trackItem(entry.path, album, if (entry.path == trackPath) cover else null)
+                }
         } catch (e: Exception) {
             Log.w(TAG, "No s'ha pogut construir la cua de la carpeta de $trackPath", e)
             emptyList()
@@ -333,7 +338,10 @@ class AutoLibraryCallback(
             .setIsPlayable(true)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
         if (artworkData != null) {
-            metadata.setArtworkData(artworkData, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            metadata.setArtworkData(
+                compressCoverArtwork(artworkData),
+                MediaMetadata.PICTURE_TYPE_FRONT_COVER
+            )
         }
         return MediaItem.Builder()
             .setUri(sftpTrackUri(path))
@@ -381,28 +389,27 @@ class AutoLibraryCallback(
             .build()
     }
 
-    private fun buildRandomQueue(path: String): List<MediaItem> {
+    private fun collectRandomTracks(path: String): List<RemoteTrack> {
         if (!sshManager.ensureConnectedFromSaved()) return emptyList()
         return try {
-            val tracks = sshManager.collectMp3Files(path).shuffled()
-            if (tracks.isEmpty()) return emptyList()
-            // Només es resol la caràtula de la primera pista; així la cua es construeix molt
-            // més de pressa que descarregant una imatge per a cada cançó.
-            val first = tracks.first()
-            val firstCover = loadCoverBytes(first.coverPath) ?: CoverArtFetcher.fetch(
-                album = albumName(first.folderPath),
-                artist = parseTrackMetadata(first.entry.name).artist
-            )
-            tracks.mapIndexed { index, track ->
-                trackItem(
-                    track.entry.path,
-                    albumName(track.folderPath),
-                    if (index == 0) firstCover else null
-                )
-            }
+            sshManager.collectMp3Files(path).shuffled()
         } catch (e: Exception) {
             Log.w(TAG, "No s'ha pogut construir la cua aleatòria de $path", e)
             emptyList()
+        }
+    }
+
+    private fun buildRandomQueue(tracks: List<RemoteTrack>): List<MediaItem> {
+        if (tracks.isEmpty()) return emptyList()
+        // Només la primera pista (la que comença a sonar) porta la imatge local; la resta de
+        // caràtules les carrega el servei de reproducció quan cada pista passa a ser l'actual.
+        val firstCover = loadCoverBytes(tracks.first().coverPath)
+        return tracks.mapIndexed { index, track ->
+            trackItem(
+                track.entry.path,
+                albumName(track.folderPath),
+                if (index == 0) firstCover else null
+            )
         }
     }
 
