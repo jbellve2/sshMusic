@@ -4,7 +4,7 @@
 [![Plataforma: Android 12+](https://img.shields.io/badge/Plataforma-Android%2012%2B%20(API%2031%2B)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Android Auto](https://img.shields.io/badge/Android%20Auto-compatible-4285F4)](#android-auto)
 [![Compilació: Gradle](https://img.shields.io/badge/Compilació-Gradle-02303A?logo=gradle&logoColor=white)](#compilació)
-![Versió: 2.0](https://img.shields.io/badge/Versi%C3%B3-2.0-blue)
+![Versió: 2.1](https://img.shields.io/badge/Versi%C3%B3-2.1-blue)
 [![Llicència: MIT](https://img.shields.io/badge/Llicència-MIT-yellow.svg)](LICENSE)
 
 Aplicació Android per connectar-se a un servidor **SSH/SFTP** (amb host, usuari, contrasenya i **port configurable**) i reproduir en *streaming* la música **.mp3** que hi tens guardada, sense descarregar-la al telèfon.
@@ -28,9 +28,9 @@ Feta amb Kotlin, Jetpack Compose, JSch (SSH/SFTP) i Media3/ExoPlayer. Pensada pe
   - només carpetes i fitxers `.mp3` (els fitxers ocults i altres formats no es mostren);
   - botó d'actualitzar i gestió d'errors (permisos, carpeta inexistent, connexió perduda…).
 - Reproducció **en streaming per SFTP**: cada lectura obre un canal SFTP independent i comença directament a la posició sol·licitada, de manera que es pot cercar dins del MP3 sense descarregar-lo sencer.
-- **Buffer i còpia en disc** per a connexions fluixes: ExoPlayer descarrega fins a **2 minuts per endavant** de la cançó actual i desa al disc (carpeta de memòria cau de l'app, fins a **512 MB**, amb esborrat LRU) tot el que ja ha llegit. Si es perd la cobertura, la reproducció continua des del buffer; els trossos ja desats es poden tornar a reproduir sense xarxa. El reproductor inferior mostra el percentatge de la cançó que ja és al buffer.
+- **Buffer i còpia en disc** per a connexions fluixes: ExoPlayer descarrega fins a **4 minuts per endavant** de la cançó actual i desa al disc (carpeta de memòria cau de l'app, fins a **512 MB**, amb esborrat LRU) tot el que ja ha llegit. Si es perd la cobertura, la reproducció continua des del buffer; els trossos ja desats es poden tornar a reproduir sense xarxa. El reproductor inferior mostra el percentatge de la cançó que ja és al buffer.
 - Cua amb tots els MP3 visibles de la carpeta: anterior, següent, pujar/baixar, barra de progrés, pausa i aturada.
-- **Reproducció aleatòria**: botó per reproduir a l'atzar totes les cançons de la carpeta actual, incloent les de les subcarpetes.
+- **Reproducció aleatòria**: botó per reproduir a l'atzar totes les cançons de la carpeta actual, incloent les de les subcarpetes. El recorregut SFTP es fa en profunditat i de manera progressiva: comença a sonar una cançó del primer lot de MP3 trobat i la resta s'afegeixen a la cua en segon pla, carregant només la caràtula de la primera pista per començar abans. Android Auto també ofereix l'opció «Aleatori» dins de cada carpeta.
 - La cançó que s'està reproduint queda **ressaltada** al llistat.
 - Mostra la **caràtula** de la carpeta (Cover/folder/front/albumart...) quan els MP3 no tenen imatge incrustada.
 - **Reproducció en segon pla** amb un servei en primer pla (`MediaLibraryService` / `MediaSessionService`): continua sonant amb la pantalla apagada i apareix a la notificació i als controls multimèdia del sistema.
@@ -137,7 +137,7 @@ app/src/main/java/vicent/Bellver/sshmusic/
 - **JSch** (`com.github.mwiede:jsch`): SSH i SFTP.
 - **Media3 ExoPlayer + MediaLibrarySession**: reproducció, cua, audio focus, notificació, segon pla i biblioteca per a Android Auto.
 - **SftpDataSource**: implementa `DataSource` de Media3. ExoPlayer demana una posició i una mida, i la font obre un `ChannelSftp` nou amb `get(path, monitor, offset)`.
-- **CacheDataSource + SimpleCache**: embolcalla `SftpDataSource` per desar al disc el que es descarrega; `DefaultLoadControl` demana fins a 2 minuts de buffer i `DefaultLoadErrorHandlingPolicy` reintenta fins a 10 vegades amb esperes de fins a 5 s si cau la connexió.
+- **CacheDataSource + SimpleCache**: embolcalla `SftpDataSource` per desar al disc el que es descarrega; `DefaultLoadControl` demana fins a 4 minuts de buffer i `DefaultLoadErrorHandlingPolicy` reintenta fins a 10 vegades amb esperes de fins a 5 s si cau la connexió.
 - **Android Auto**: `MediaLibraryService` amb els filtres `androidx.media3.session.MediaLibraryService` i `android.media.browse.MediaBrowserService`, `res/xml/automotive_app_desc.xml` declarat amb la metadada `com.google.android.gms.car.application`, icona d'atribució (`androidx.car.app.TintableAttributionIcon`) i color d'accent (`com.google.android.gms.car.application.theme`). Els registres de diagnòstic surten amb l'etiqueta `SshMusicAuto`.
 
 ## Compilació
@@ -187,7 +187,7 @@ Lint (0 errors exigits):
 - La cua i el punt de reproducció no es conserven en tancar l'app.
 - Els enllaços simbòlics es resolen en llegir la carpeta; els fitxers ocults (començats per `.`) no es mostren.
 - Si el servidor canvia de clau, cal esborrar les claus desades manualment abans de tornar a connectar.
-- El buffer cobreix la cançó actual (fins a 2 minuts per endavant); per passar a la cançó següent durant una caiguda de cobertura cal que ja s'hagi descarregat o que torni la connexió.
+- El buffer cobreix la cançó actual (fins a 4 minuts per endavant); per passar a la cançó següent durant una caiguda de cobertura cal que ja s'hagi descarregat o que torni la connexió.
 - La cerca per veu d'Android Auto no està implementada: es navega per carpetes i es reprodueix des de la biblioteca.
 - Les apps instal·lades fora de Google Play depenen de l'opció «Fonts desconegudes» d'Android Auto i de la validació d'apps del sistema; Android Auto 18.x pot amagar-les temporalment per una cursa interna (vegeu la secció d'Android Auto).
 - S'ha provat en un cotxe real amb Android Auto 18.2.664664 (cal activar «Fonts desconegudes» perquè l'app aparegui); no s'ha provat en emulador ni en altres versions d'Android Auto.

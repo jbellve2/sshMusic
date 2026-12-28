@@ -385,16 +385,20 @@ class AutoLibraryCallback(
         if (!sshManager.ensureConnectedFromSaved()) return emptyList()
         return try {
             val tracks = sshManager.collectMp3Files(path).shuffled()
-            val coverCache = HashMap<String, ByteArray?>()
-            tracks.map { track ->
-                val key = track.coverPath ?: "folder:"
-                val cover = coverCache.getOrPut(key) {
-                    loadCoverBytes(track.coverPath) ?: CoverArtFetcher.fetch(
-                        album = albumName(track.folderPath),
-                        artist = parseTrackMetadata(track.entry.name).artist
-                    )
-                }
-                trackItem(track.entry.path, albumName(track.folderPath), cover)
+            if (tracks.isEmpty()) return emptyList()
+            // Només es resol la caràtula de la primera pista; així la cua es construeix molt
+            // més de pressa que descarregant una imatge per a cada cançó.
+            val first = tracks.first()
+            val firstCover = loadCoverBytes(first.coverPath) ?: CoverArtFetcher.fetch(
+                album = albumName(first.folderPath),
+                artist = parseTrackMetadata(first.entry.name).artist
+            )
+            tracks.mapIndexed { index, track ->
+                trackItem(
+                    track.entry.path,
+                    albumName(track.folderPath),
+                    if (index == 0) firstCover else null
+                )
             }
         } catch (e: Exception) {
             Log.w(TAG, "No s'ha pogut construir la cua aleatòria de $path", e)

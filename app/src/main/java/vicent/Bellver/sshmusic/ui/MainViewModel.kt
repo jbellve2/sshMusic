@@ -20,6 +20,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -34,6 +35,7 @@ import vicent.Bellver.sshmusic.playback.parseTrackMetadata
 import vicent.Bellver.sshmusic.playback.sftpTrackUri
 import vicent.Bellver.sshmusic.ssh.ConnectionRequest
 import vicent.Bellver.sshmusic.ssh.RemoteEntry
+import vicent.Bellver.sshmusic.ssh.RemoteTrack
 import vicent.Bellver.sshmusic.ssh.SshState
 import vicent.Bellver.sshmusic.ssh.filterEntries
 import vicent.Bellver.sshmusic.ssh.parentRemotePath
@@ -96,6 +98,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     var randomLoading by mutableStateOf(false)
         private set
+    private var randomJob: Job? = null
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -314,6 +317,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val c = controller ?: return
         val tracks = queue.filter { !it.isDirectory }
         if (tracks.isEmpty()) return
+        cancelRandomLoading()
 
         val startIndex = tracks.indexOfFirst { it.path == entry.path }.let { if (it >= 0) it else 0 }
         val folderName = currentPath?.let(::folderDisplayName) ?: "Música remota"
@@ -338,6 +342,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Reprodueix aleatòriament totes les cançons de la carpeta actual (incloent subcarpetes).
+     *
+     * No espera a haver recorregut tot l'arbre: així que la primera carpeta amb MP3 dona
+     * resultats, comença a sonar una cançó a l'atzar i la resta s'afegeixen a la cua en segon
+     * pla a mesura que es descobreixen. Només es carrega la caràtula de la primera pista.
      */
     fun playRandom() {
         val c = controller ?: return
@@ -345,47 +353,92 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (randomLoading) return
         randomLoading = true
         browser = browser.copy(errorMessage = null)
-        viewModelScope.launch {
-            try {
-                val tracks = withContext(Dispatchers.IO) { sshManager.collectMp3Files(path) }
-                if (tracks.isEmpty()) {
-                    browser = browser.copy(errorMessage = "No s'ha trobat cap cançó MP3 en aquesta carpeta.")
-                    return@launch
+
+        var job: Job? = null
+        job = viewModelScope.launch {
+            val batches = Channel<List<RemoteTrack>>(Channel.UNLIMITED)
+            val collector = launch(Dispatchers.IO) {
+                try {
+                    sshManager.collectMp3Files(
+                        path = path,
+                        onBatch = { batch -> batches.trySend(batch) },
+                        shouldContinue = { isActive }
+                    )
+                    batches.close()
+                } catch (e: CancellationException) {
+                    batches.close(e)
+                    throw e
+                } catch (e: Exception) {
+                    batches.close(e)
                 }
-                val shuffled = tracks.shuffled()
-                val items = withContext(Dispatchers.IO) {
-                    val coverCache = HashMap<String, ByteArray?>()
-                    shuffled.map { track ->
-                        val key = track.coverPath ?: "folder:"
-                        val coverBytes = coverCache.getOrPut(key) {
-                            if (track.coverPath != null) {
-                                runCatching { sshManager.readBytes(track.coverPath) }.getOrNull()
-                            } else {
-                                CoverArtFetcher.fetch(
-                                    album = folderDisplayName(track.folderPath),
-                                    artist = parseTrackMetadata(track.entry.name).artist
-                                )
-                            }
+            }
+
+            var started = false
+            try {
+                for (batch in batches) {
+                    if (batch.isEmpty()) continue
+                    val shuffled = batch.shuffled()
+                    if (!started) {
+                        val coverBytes = withContext(Dispatchers.IO) {
+                            loadCoverForRandomTrack(shuffled.first())
                         }
-                        mediaItemFor(track.entry, folderDisplayName(track.folderPath), coverBytes)
+                        val items = shuffled.mapIndexed { index, track ->
+                            mediaItemFor(
+                                track.entry,
+                                folderDisplayName(track.folderPath),
+                                if (index == 0) coverBytes else null
+                            )
+                        }
+                        playbackError = null
+                        c.shuffleModeEnabled = false
+                        c.setMediaItems(items, 0, 0L)
+                        c.prepare()
+                        c.play()
+                        syncPlayerState()
+                        started = true
+                    } else {
+                        val items = shuffled.map { track ->
+                            mediaItemFor(track.entry, folderDisplayName(track.folderPath))
+                        }
+                        c.addMediaItems(items)
                     }
                 }
-                playbackError = null
-                c.shuffleModeEnabled = false
-                c.setMediaItems(items, 0, 0L)
-                c.prepare()
-                c.play()
-                syncPlayerState()
+                if (!started) {
+                    browser = browser.copy(errorMessage = "No s'ha trobat cap cançó MP3 en aquesta carpeta.")
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                browser = browser.copy(
-                    errorMessage = e.message ?: "No s'han pogut carregar les cançons aleatòries."
-                )
+                if (!started) {
+                    browser = browser.copy(
+                        errorMessage = e.message ?: "No s'han pogut carregar les cançons aleatòries."
+                    )
+                }
             } finally {
-                randomLoading = false
+                collector.cancel()
+                if (randomJob === job) {
+                    randomJob = null
+                    randomLoading = false
+                }
             }
         }
+        randomJob = job
+    }
+
+    private fun loadCoverForRandomTrack(track: RemoteTrack): ByteArray? =
+        if (track.coverPath != null) {
+            runCatching { sshManager.readBytes(track.coverPath) }.getOrNull()
+        } else {
+            CoverArtFetcher.fetch(
+                album = folderDisplayName(track.folderPath),
+                artist = parseTrackMetadata(track.entry.name).artist
+            )
+        }
+
+    private fun cancelRandomLoading() {
+        randomJob?.cancel()
+        randomJob = null
+        randomLoading = false
     }
 
     private fun mediaItemFor(entry: RemoteEntry, folderName: String, artworkData: ByteArray? = null): MediaItem {
@@ -467,6 +520,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stopPlayback() {
+        cancelRandomLoading()
         val c = controller
         playbackError = null
         c?.stop()

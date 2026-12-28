@@ -50,12 +50,12 @@ class PlaybackService : MediaLibraryService() {
         val cache = MediaCache(this)
         mediaCache = cache
 
-        // Buffer generós: descarrega fins a 2 minuts per endavant (i els desa a la còpia en
+        // Buffer generós: descarrega fins a 4 minuts per endavant (i els desa a la còpia en
         // disc) per poder continuar escoltant si es perd la cobertura.
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 /* minBufferMs = */ 30_000,
-                /* maxBufferMs = */ 120_000,
+                /* maxBufferMs = */ 240_000,
                 /* bufferForPlaybackMs = */ 2_500,
                 /* bufferForPlaybackAfterRebufferMs = */ 3_000
             )

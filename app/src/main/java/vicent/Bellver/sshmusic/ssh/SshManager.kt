@@ -155,8 +155,7 @@ class SshManager(context: Context) {
             if (!attrs.isDir) {
                 throw IOException("La ruta no és una carpeta: ")
             }
-            sftp.cd(realPath)
-            val rawEntries = sftp.ls(".")
+            val rawEntries = sftp.ls(realPath)
 
             val entries = ArrayList<RemoteEntry>(rawEntries.size)
             val imageNames = ArrayList<String>(4)
@@ -207,22 +206,39 @@ class SshManager(context: Context) {
     /**
      * Recull recursivament els fitxers MP3 dins d'una carpeta (i les seves subcarpetes).
      * Es limita a [maxItems] per evitar recorreguts massa grans.
+     *
+     * Recorre en profunditat per trobar cançons al més aviat possible i, després de cada
+     * carpeta llegida, avisa [onBatch] amb les pistes trobades perquè es pugui començar a
+     * reproduir sense esperar que acabi tot el recorregut. [shouldContinue] permet aturar-lo.
      */
-    fun collectMp3Files(path: String, maxItems: Int = 500): List<RemoteTrack> {
+    fun collectMp3Files(
+        path: String,
+        maxItems: Int = 500,
+        onBatch: ((List<RemoteTrack>) -> Unit)? = null,
+        shouldContinue: () -> Boolean = { true }
+    ): List<RemoteTrack> {
         val result = ArrayList<RemoteTrack>()
         val pending = ArrayDeque<String>()
-        pending.add(normalizeRemotePath(path))
-        while (pending.isNotEmpty() && result.size < maxItems) {
-            val dir = pending.removeFirst()
+        pending.addLast(normalizeRemotePath(path))
+        while (pending.isNotEmpty() && result.size < maxItems && shouldContinue()) {
+            val dir = pending.removeLast()
             val listing = listDirectory(dir)
+            val batch = ArrayList<RemoteTrack>()
             for (entry in listing.entries) {
                 if (entry.isDirectory) {
                     pending.addLast(entry.path)
                 } else {
-                    result += RemoteTrack(entry = entry, folderPath = listing.path, coverPath = listing.coverPath)
+                    val track = RemoteTrack(
+                        entry = entry,
+                        folderPath = listing.path,
+                        coverPath = listing.coverPath
+                    )
+                    result += track
+                    batch += track
                     if (result.size >= maxItems) break
                 }
             }
+            if (batch.isNotEmpty()) onBatch?.invoke(batch)
         }
         return result
     }
