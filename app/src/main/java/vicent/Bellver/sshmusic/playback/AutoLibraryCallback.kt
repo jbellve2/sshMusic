@@ -16,6 +16,7 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.ListeningExecutorService
+import vicent.Bellver.sshmusic.data.PlaybackStateStore
 import vicent.Bellver.sshmusic.ssh.RemoteEntry
 import vicent.Bellver.sshmusic.ssh.RemoteTrack
 import vicent.Bellver.sshmusic.ssh.SshManager
@@ -34,7 +35,8 @@ import java.util.concurrent.Callable
 class AutoLibraryCallback(
     private val sshManager: SshManager,
     private val executor: ListeningExecutorService,
-    private val ownPackageName: String
+    private val ownPackageName: String,
+    private val playbackStateStore: PlaybackStateStore
 ) : MediaLibrarySession.Callback {
 
     /**
@@ -216,19 +218,33 @@ class AutoLibraryCallback(
         controller: MediaSession.ControllerInfo
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         val player = session.player
-        if (player.mediaItemCount == 0) {
-            return Futures.immediateFailedFuture(
-                UnsupportedOperationException("No hi ha cap pista per reprendre.")
+        if (player.mediaItemCount > 0) {
+            val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+            return Futures.immediateFuture(
+                MediaSession.MediaItemsWithStartPosition(
+                    items,
+                    player.currentMediaItemIndex,
+                    player.currentPosition
+                )
             )
         }
-        val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
-        return Futures.immediateFuture(
-            MediaSession.MediaItemsWithStartPosition(
-                items,
-                player.currentMediaItemIndex,
-                player.currentPosition
+        val saved = playbackStateStore.load()
+            ?: return Futures.immediateFailedFuture(
+                UnsupportedOperationException("No hi ha cap pista per reprendre.")
             )
-        )
+        return executor.submit(Callable {
+            if (!sshManager.ensureConnectedFromSaved()) {
+                throw UnsupportedOperationException("La sessió SSH no està connectada.")
+            }
+            val items = saved.mediaIds.map { path ->
+                trackItem(path, albumName(parentRemotePath(path)), null)
+            }
+            if (items.isEmpty()) {
+                throw UnsupportedOperationException("No hi ha cap pista per reprendre.")
+            }
+            val index = saved.currentIndex.coerceIn(0, items.lastIndex)
+            MediaSession.MediaItemsWithStartPosition(items, index, saved.resumePositionMs)
+        })
     }
 
     // --- Construcció de la biblioteca -----------------------------------------------------

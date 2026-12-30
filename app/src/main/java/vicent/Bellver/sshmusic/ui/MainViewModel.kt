@@ -10,8 +10,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -27,13 +25,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import vicent.Bellver.sshmusic.SshMusicApplication
 import vicent.Bellver.sshmusic.data.ConnectionForm
+import vicent.Bellver.sshmusic.data.PlaybackStateStore
 import vicent.Bellver.sshmusic.data.SettingsStore
 import vicent.Bellver.sshmusic.playback.CoverArtFetcher
 import vicent.Bellver.sshmusic.playback.PlaybackService
-import vicent.Bellver.sshmusic.playback.compressCoverArtwork
 import vicent.Bellver.sshmusic.playback.folderDisplayName
+import vicent.Bellver.sshmusic.playback.mediaItemForRemotePath
 import vicent.Bellver.sshmusic.playback.parseTrackMetadata
-import vicent.Bellver.sshmusic.playback.sftpTrackUri
 import vicent.Bellver.sshmusic.ssh.ConnectionRequest
 import vicent.Bellver.sshmusic.ssh.RemoteEntry
 import vicent.Bellver.sshmusic.ssh.RemoteTrack
@@ -41,6 +39,7 @@ import vicent.Bellver.sshmusic.ssh.SshState
 import vicent.Bellver.sshmusic.ssh.filterEntries
 import vicent.Bellver.sshmusic.ssh.parentRemotePath
 import java.io.IOException
+import java.util.Locale
 
 data class BrowserUiState(
     val entries: List<RemoteEntry> = emptyList(),
@@ -70,9 +69,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as SshMusicApplication
     private val settingsStore = SettingsStore(application)
+    private val playbackStateStore = PlaybackStateStore(application)
     private val controllerFuture: ListenableFuture<MediaController>
     private var controller: MediaController? = null
     private var browserJob: Job? = null
+    private var restoreJob: Job? = null
+    private var restoreAttempted = false
 
     val sshManager = app.sshManager
     val sshState = sshManager.state
@@ -126,6 +128,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     connectedController.addListener(playerListener)
                     controllerReady = true
                     syncPlayerState()
+                    maybeRestorePlayback()
                 } catch (_: Exception) {
                     playbackError = "No s'ha pogut iniciar el reproductor."
                     syncPlayerState()
@@ -141,10 +144,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         if (currentPath == null) {
                             loadDirectory(state.startPath, resetFilter = true)
                         }
+                        maybeRestorePlayback()
                     }
 
                     is SshState.Disconnected, is SshState.Failed -> {
                         browserJob?.cancel()
+                        restoreJob?.cancel()
+                        restoreJob = null
+                        restoreAttempted = false
                         currentPath = null
                         filter = ""
                         browser = BrowserUiState()
@@ -211,7 +218,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cleanForm = form.copy(host = host, username = username)
         settingsStore.saveForm(cleanForm)
 
-        stopPlayback()
+        // Conserva l'estat desat per poder reprendre la mateixa cançó si es reconnecta
+        // al mateix servidor.
+        restoreAttempted = false
+        stopPlaybackInternal(clearSavedState = false)
         browserJob?.cancel()
         currentPath = null
         filter = ""
@@ -230,7 +240,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun disconnect() {
-        stopPlayback()
+        restoreAttempted = true
+        stopPlaybackInternal(clearSavedState = true)
         viewModelScope.launch(Dispatchers.IO) {
             sshManager.disconnect()
         }
@@ -455,30 +466,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         randomLoading = false
     }
 
-    private fun mediaItemFor(entry: RemoteEntry, folderName: String, artworkData: ByteArray? = null): MediaItem {
-        val info = parseTrackMetadata(entry.name)
-        val metadataBuilder = MediaMetadata.Builder()
-            .setTitle(info.title)
-            .setAlbumTitle(folderName)
-            .setDisplayTitle(
-                if (info.artist != null) "${info.artist} - ${info.title}" else info.title
-            )
-        if (info.artist != null) {
-            metadataBuilder.setArtist(info.artist)
-        }
-        if (artworkData != null) {
-            metadataBuilder.setArtworkData(
-                compressCoverArtwork(artworkData),
-                MediaMetadata.PICTURE_TYPE_FRONT_COVER
-            )
-        }
-        return MediaItem.Builder()
-            .setUri(sftpTrackUri(entry.path))
-            .setMediaId(entry.path)
-            .setMimeType(MimeTypes.AUDIO_MPEG)
-            .setMediaMetadata(metadataBuilder.build())
-            .build()
-    }
+    private fun mediaItemFor(entry: RemoteEntry, folderName: String, artworkData: ByteArray? = null): MediaItem =
+        mediaItemForRemotePath(entry.path, folderName, artworkData)
+
     fun togglePlayPause() {
         val c = controller ?: return
         if (c.mediaItemCount == 0) return
@@ -537,13 +527,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stopPlayback() {
+        restoreAttempted = true
+        stopPlaybackInternal(clearSavedState = true)
+    }
+
+    private fun stopPlaybackInternal(clearSavedState: Boolean) {
         cancelRandomLoading()
+        restoreJob?.cancel()
+        restoreJob = null
         val c = controller
         playbackError = null
         c?.stop()
         c?.clearMediaItems()
         playerState = PlayerUiState()
+        if (clearSavedState) {
+            playbackStateStore.clear()
+        }
     }
+
+    /**
+     * Recupera l'última sessió desada (cua, pista i posició) quan el reproductor és buit i
+     * la sessió SSH ja està connectada. Es deixa preparada i en pausa al mateix punt.
+     */
+    private fun maybeRestorePlayback() {
+        if (restoreAttempted) return
+        val c = controller ?: return
+        if (!controllerReady) return
+        val connected = sshState.value as? SshState.Connected ?: return
+        if (c.mediaItemCount > 0) {
+            restoreAttempted = true
+            return
+        }
+        restoreAttempted = true
+        restoreJob = viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { playbackStateStore.load() } ?: return@launch
+            if (saved.scope.isNotEmpty() && saved.scope != playbackScope(connected)) {
+                withContext(Dispatchers.IO) { playbackStateStore.clear() }
+                return@launch
+            }
+            val items = withContext(Dispatchers.IO) {
+                saved.mediaIds.map { path -> mediaItemForRemotePath(path) }
+            }
+            val currentController = controller ?: return@launch
+            if (items.isEmpty() || currentController.mediaItemCount > 0) return@launch
+            val index = saved.currentIndex.coerceIn(0, items.lastIndex)
+            playbackError = null
+            currentController.shuffleModeEnabled = false
+            currentController.setMediaItems(items, index, saved.resumePositionMs)
+            currentController.prepare()
+            syncPlayerState()
+        }
+    }
+
+    private fun playbackScope(state: SshState.Connected): String =
+        "${state.host.trim().lowercase(Locale.ROOT)}:${state.port}:${state.username}"
 
     private fun syncPlayerState() {
         val c = controller ?: run {

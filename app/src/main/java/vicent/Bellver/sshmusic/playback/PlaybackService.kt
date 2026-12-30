@@ -24,6 +24,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import vicent.Bellver.sshmusic.MainActivity
 import vicent.Bellver.sshmusic.R
 import vicent.Bellver.sshmusic.SshMusicApplication
+import vicent.Bellver.sshmusic.data.PlaybackStateStore
 import vicent.Bellver.sshmusic.ssh.SshManager
 import vicent.Bellver.sshmusic.ssh.parentRemotePath
 import java.util.concurrent.ExecutorService
@@ -43,6 +44,13 @@ class PlaybackService : MediaLibraryService() {
     private var librarySession: MediaLibrarySession? = null
     private var ioExecutor: ListeningExecutorService? = null
     private var mediaCache: MediaCache? = null
+    private var playbackStateStore: PlaybackStateStore? = null
+    private val persistRunnable = object : Runnable {
+        override fun run() {
+            librarySession?.player?.let { persistPlaybackState(it, includeQueue = false) }
+            mainHandler.postDelayed(this, PERSIST_INTERVAL_MS)
+        }
+    }
 
     // Caràtula només per a la pista actual: posar imatges a totes les pistes de la cua
     // supera el límit de mida del Binder quan hi ha moltes carpetes i es perdien metadades.
@@ -70,6 +78,7 @@ class PlaybackService : MediaLibraryService() {
 
         val cache = MediaCache(this)
         mediaCache = cache
+        playbackStateStore = PlaybackStateStore(this)
         sshManager = app.sshManager
         artworkExecutor = Executors.newFixedThreadPool(3)
 
@@ -100,6 +109,19 @@ class PlaybackService : MediaLibraryService() {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 updateCurrentArtwork(player, mediaItem)
+                persistPlaybackState(player, includeQueue = true)
+            }
+
+            override fun onEvents(player: Player, events: Player.Events) {
+                persistPlaybackState(player, includeQueue = true)
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                persistPlaybackState(player, includeQueue = false)
             }
         })
 
@@ -112,11 +134,12 @@ class PlaybackService : MediaLibraryService() {
 
         val executor = MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor())
         ioExecutor = executor
-        val callback = AutoLibraryCallback(app.sshManager, executor, packageName)
+        val callback = AutoLibraryCallback(app.sshManager, executor, packageName, playbackStateStore!!)
 
         librarySession = MediaLibrarySession.Builder(this, player, callback)
             .setSessionActivity(createSessionActivity())
             .build()
+        mainHandler.postDelayed(persistRunnable, PERSIST_INTERVAL_MS)
         Log.i(TAG, "Servei de reproducció i biblioteca creat")
     }
 
@@ -138,6 +161,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = librarySession?.player
+        player?.let { persistPlaybackState(it, includeQueue = true) }
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
             stopSelf()
         }
@@ -145,13 +169,14 @@ class PlaybackService : MediaLibraryService() {
 
     @UnstableApi
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         librarySession?.let { session ->
+            persistPlaybackState(session.player, includeQueue = true)
             session.player.release()
             session.release()
         }
         librarySession = null
         artworkGeneration.incrementAndGet()
-        mainHandler.removeCallbacksAndMessages(null)
         artworkExecutor?.shutdownNow()
         artworkExecutor = null
         artworkCache.evictAll()
@@ -159,8 +184,35 @@ class PlaybackService : MediaLibraryService() {
         ioExecutor = null
         mediaCache?.release()
         mediaCache = null
+        playbackStateStore = null
         sshManager = null
         super.onDestroy()
+    }
+
+    // Desa la cua (quan canvia) i la pista/posició actuals per poder reprendre la sessió
+    // quan l'app o el cotxe es tornen a obrir.
+    private fun persistPlaybackState(player: Player, includeQueue: Boolean) {
+        val store = playbackStateStore ?: return
+        val count = player.mediaItemCount
+        if (count == 0) return
+        if (includeQueue) {
+            val ids = ArrayList<String>(count)
+            for (i in 0 until count) {
+                val id = player.getMediaItemAt(i).mediaId
+                if (id.isNotBlank()) ids += id
+            }
+            val manager = sshManager
+            val scope = manager?.cacheScope().orEmpty()
+            if (ids.isNotEmpty() && scope.isNotBlank()) {
+                store.saveQueue(ids, scope)
+            }
+        }
+        val index = player.currentMediaItemIndex
+        if (index !in 0 until count) return
+        val rawDuration = player.duration
+        val duration = if (rawDuration == C.TIME_UNSET || rawDuration < 0L) 0L else rawDuration
+        val position = player.currentPosition.coerceAtLeast(0L)
+        store.saveProgress(index, position, duration)
     }
 
     private fun updateCurrentArtwork(player: Player, mediaItem: MediaItem?) {
@@ -261,5 +313,6 @@ class PlaybackService : MediaLibraryService() {
     companion object {
         const val NOTIFICATION_CHANNEL_ID = "sshmusic_playback"
         private const val TAG = "SshMusicAuto"
+        private const val PERSIST_INTERVAL_MS = 1_000L
     }
 }
