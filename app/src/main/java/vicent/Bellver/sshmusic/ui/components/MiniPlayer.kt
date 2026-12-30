@@ -76,7 +76,7 @@ fun MiniPlayer(
         0
     }
     val subtitle = buildString {
-        append(state.artist ?: state.album ?: "MP3 remot")
+        append(state.artist ?: state.album ?: "Àudio remot")
         if (bufferPercent > 0) append(" · $bufferPercent% en buffer")
     }
 

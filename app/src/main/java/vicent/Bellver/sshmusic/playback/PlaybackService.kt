@@ -26,6 +26,7 @@ import vicent.Bellver.sshmusic.R
 import vicent.Bellver.sshmusic.SshMusicApplication
 import vicent.Bellver.sshmusic.data.PlaybackStateStore
 import vicent.Bellver.sshmusic.ssh.SshManager
+import vicent.Bellver.sshmusic.ssh.isSupportedAudioName
 import vicent.Bellver.sshmusic.ssh.parentRemotePath
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -35,7 +36,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * Servei en primer pla amb ExoPlayer i una MediaLibrarySession de Media3:
  * - la música continua sonant amb la pantalla apagada o amb l'app en segon pla, i s'integra
  *   amb els controls multimèdia d'Android (notificació, pantalla de bloqueig, auriculars);
- * - Android Auto pot navegar per les carpetes SFTP i reproduir-ne els MP3;
+ * - Android Auto pot navegar per les carpetes SFTP i reproduir-ne les cançons;
  * - el que es descarrega per endavant es desa en una còpia en disc (MediaCache) perquè la
  *   reproducció no es talli si baixa la cobertura.
  */
@@ -217,7 +218,7 @@ class PlaybackService : MediaLibraryService() {
 
     private fun updateCurrentArtwork(player: Player, mediaItem: MediaItem?) {
         val mediaId = mediaItem?.mediaId ?: return
-        if (!mediaId.startsWith("/") || !mediaId.endsWith(".mp3", ignoreCase = true)) return
+        if (!mediaId.startsWith("/") || !isSupportedAudioName(mediaId)) return
         val index = player.currentMediaItemIndex
         if (index == C.INDEX_UNSET) return
 

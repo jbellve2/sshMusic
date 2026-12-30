@@ -11,7 +11,7 @@ import vicent.Bellver.sshmusic.ssh.SshManager
 import java.io.IOException
 
 /**
- * Font de dades per a Media3/ExoPlayer que llegeix els MP3 directament per SFTP.
+ * Font de dades per a Media3/ExoPlayer que llegeix els fitxers d'àudio directament per SFTP.
  * ExoPlayer demana un rang (posició + mida) i aquí s'obre un canal SFTP nou a la posició
  * indicada; així es pot reproduir i cercar sense descarregar el fitxer sencer.
  */

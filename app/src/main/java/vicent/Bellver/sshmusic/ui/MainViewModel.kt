@@ -315,7 +315,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // --- Reproducció ----------------------------------------------------------------------
 
     /**
-     * Reprodueix [entry] dins de la cua de MP3 visibles (respectant el filtre de cerca).
+     * Reprodueix [entry] dins de la cua de cançons visibles (respectant el filtre de cerca).
      */
     fun playVisibleTrack(entry: RemoteEntry) {
         val queue = filterEntries(browser.entries, filter)
@@ -359,7 +359,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Reprodueix aleatòriament totes les cançons de la carpeta actual (incloent subcarpetes).
      *
-     * Comença de seguida amb una cançó a l'atzar del primer lot de MP3 trobat, mentre el
+     * Comença de seguida amb una cançó a l'atzar del primer lot trobat, mentre el
      * recorregut SFTP continua en segon pla. Quan acaba de recórrer tot l'arbre, afegeix a la
      * cua la resta de cançons de totes les carpetes ben barrejades, de manera que la selecció
      * no es limita a un sol àlbum. Només es carrega la caràtula de la primera pista.
@@ -377,7 +377,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val allTracks = CompletableDeferred<List<RemoteTrack>>()
             val collector = launch(Dispatchers.IO) {
                 try {
-                    val tracks = sshManager.collectMp3Files(
+                    val tracks = sshManager.collectAudioFiles(
                         path = path,
                         onBatch = { batch -> firstBatch.complete(batch) },
                         shouldContinue = { isActive }
@@ -395,7 +395,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val first = firstBatch.await()
                 if (first.isEmpty()) {
-                    browser = browser.copy(errorMessage = "No s'ha trobat cap cançó MP3 en aquesta carpeta.")
+                    browser = browser.copy(errorMessage = "No s'ha trobat cap cançó en aquesta carpeta.")
                     return@launch
                 }
 
@@ -637,10 +637,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             PlaybackException.ERROR_CODE_DECODING_FAILED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ->
-                "Aquest fitxer MP3 no es pot descodificar."
+                "Aquest fitxer d'àudio no es pot descodificar."
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ->
-                "El fitxer no té un format MP3 vàlid."
+                "El fitxer no té un format d'àudio vàlid."
             else -> "No s'ha pogut reproduir el fitxer."
         }
     }

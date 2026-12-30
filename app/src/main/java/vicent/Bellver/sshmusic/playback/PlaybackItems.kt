@@ -2,7 +2,7 @@ package vicent.Bellver.sshmusic.playback
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.MimeTypes
+import vicent.Bellver.sshmusic.ssh.audioMimeTypeFor
 import vicent.Bellver.sshmusic.ssh.parentRemotePath
 
 /**
@@ -29,10 +29,11 @@ fun mediaItemForRemotePath(
             MediaMetadata.PICTURE_TYPE_FRONT_COVER
         )
     }
-    return MediaItem.Builder()
+    val builder = MediaItem.Builder()
         .setUri(sftpTrackUri(remotePath))
         .setMediaId(remotePath)
-        .setMimeType(MimeTypes.AUDIO_MPEG)
+    audioMimeTypeFor(remotePath)?.let { builder.setMimeType(it) }
+    return builder
         .setMediaMetadata(metadataBuilder.build())
         .build()
 }

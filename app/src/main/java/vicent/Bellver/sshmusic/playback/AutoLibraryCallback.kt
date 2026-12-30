@@ -4,7 +4,6 @@ import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -21,11 +20,13 @@ import vicent.Bellver.sshmusic.ssh.RemoteEntry
 import vicent.Bellver.sshmusic.ssh.RemoteTrack
 import vicent.Bellver.sshmusic.ssh.SshManager
 import vicent.Bellver.sshmusic.ssh.SshState
+import vicent.Bellver.sshmusic.ssh.audioMimeTypeFor
+import vicent.Bellver.sshmusic.ssh.isSupportedAudioName
 import vicent.Bellver.sshmusic.ssh.parentRemotePath
 import java.util.concurrent.Callable
 
 /**
- * Biblioteca de mitjans per a Android Auto: exposa les carpetes SFTP i els MP3 com un
+ * Biblioteca de mitjans per a Android Auto: exposa les carpetes SFTP i les cançons com un
  * arbre navegable (MediaBrowser) i converteix les peticions de reproducció del cotxe en
  * la mateixa cua de la carpeta que fa servir l'app.
  *
@@ -163,8 +164,8 @@ class AutoLibraryCallback(
     }
 
     /**
-     * Quan Android Auto demana reproduir una pista (playFromMediaId), amplia la cua amb tots
-     * els MP3 de la mateixa carpeta i hi situa la pista triada, igual que fa l'app.
+     * Quan Android Auto demana reproduir una pista (playFromMediaId), amplia la cua amb totes
+     * les cançons de la mateixa carpeta i hi situa la pista triada, igual que fa l'app.
      */
     @UnstableApi
     override fun onSetMediaItems(
@@ -359,10 +360,11 @@ class AutoLibraryCallback(
                 MediaMetadata.PICTURE_TYPE_FRONT_COVER
             )
         }
-        return MediaItem.Builder()
+        val builder = MediaItem.Builder()
             .setUri(sftpTrackUri(path))
             .setMediaId(path)
-            .setMimeType(MimeTypes.AUDIO_MPEG)
+        audioMimeTypeFor(path)?.let { builder.setMimeType(it) }
+        return builder
             .setMediaMetadata(metadata.build())
             .build()
     }
@@ -381,7 +383,7 @@ class AutoLibraryCallback(
     private fun needsResolution(item: MediaItem): Boolean = item.localConfiguration == null
 
     private fun isTrackId(id: String): Boolean =
-        id.startsWith("/") && id.endsWith(".mp3", ignoreCase = true)
+        id.startsWith("/") && isSupportedAudioName(id)
 
     private fun isFolderId(id: String): Boolean = id.startsWith("/")
 
@@ -408,7 +410,7 @@ class AutoLibraryCallback(
     private fun collectRandomTracks(path: String): List<RemoteTrack> {
         if (!sshManager.ensureConnectedFromSaved()) return emptyList()
         return try {
-            sshManager.collectMp3Files(path).shuffled()
+            sshManager.collectAudioFiles(path).shuffled()
         } catch (e: Exception) {
             Log.w(TAG, "No s'ha pogut construir la cua aleatòria de $path", e)
             emptyList()

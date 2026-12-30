@@ -144,7 +144,8 @@ class SshManager(context: Context) {
     }
 
         /**
-     * Llegeix el contingut d'una carpeta remota. Només retorna carpetes i fitxers .mp3.
+     * Llegeix el contingut d'una carpeta remota. Només retorna carpetes i fitxers d'àudio
+     * amb un format suportat (vegeu [AUDIO_MIME_TYPES]).
      * També detecta una imatge de caràtula (cover/folder/front...) per mostrar-la al reproductor.
      */
     fun listDirectory(path: String): RemoteListing = synchronized(controlLock) {
@@ -181,8 +182,8 @@ class SshManager(context: Context) {
                     imageNames += name
                 }
 
-                val isMp3 = !isDirectory && name.endsWith(".mp3", ignoreCase = true)
-                if (!isDirectory && !isMp3) continue
+                val isAudio = !isDirectory && isSupportedAudioName(name)
+                if (!isDirectory && !isAudio) continue
 
                 entries += RemoteEntry(
                     name = name,
@@ -204,14 +205,14 @@ class SshManager(context: Context) {
         }
     }
     /**
-     * Recull recursivament els fitxers MP3 dins d'una carpeta (i les seves subcarpetes).
-     * Es limita a [maxItems] per evitar recorreguts massa grans.
+     * Recull recursivament els fitxers d'àudio suportats dins d'una carpeta (i les seves
+     * subcarpetes). Es limita a [maxItems] per evitar recorreguts massa grans.
      *
      * Recorre en profunditat per trobar cançons al més aviat possible i, després de cada
      * carpeta llegida, avisa [onBatch] amb les pistes trobades perquè es pugui començar a
      * reproduir sense esperar que acabi tot el recorregut. [shouldContinue] permet aturar-lo.
      */
-    fun collectMp3Files(
+    fun collectAudioFiles(
         path: String,
         maxItems: Int = 500,
         onBatch: ((List<RemoteTrack>) -> Unit)? = null,
@@ -247,8 +248,8 @@ class SshManager(context: Context) {
     }
 /**
      * Obre un flux de lectura sequential a partir de [offset] bytes. JSch envia la primera
-     * petició SFTP directament a aquesta posició, cosa que permet cercar dins del MP3 sense
-     * descarregar-lo sencer.
+     * petició SFTP directament a aquesta posició, cosa que permet cercar dins la cançó sense
+     * descarregar-la sencera.
      */
     fun openForRead(path: String, offset: Long): RemoteStream = synchronized(connectLock) {
         val activeSession = ensureSessionLocked()

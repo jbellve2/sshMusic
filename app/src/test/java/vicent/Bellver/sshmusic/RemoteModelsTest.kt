@@ -6,8 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import vicent.Bellver.sshmusic.playback.parseTrackMetadata
 import vicent.Bellver.sshmusic.ssh.RemoteEntry
+import vicent.Bellver.sshmusic.ssh.audioMimeTypeFor
 import vicent.Bellver.sshmusic.ssh.buildBreadcrumbs
 import vicent.Bellver.sshmusic.ssh.filterEntries
+import vicent.Bellver.sshmusic.ssh.isSupportedAudioName
 import vicent.Bellver.sshmusic.ssh.joinRemotePath
 import vicent.Bellver.sshmusic.ssh.normalizeRemotePath
 import vicent.Bellver.sshmusic.ssh.parentRemotePath
@@ -61,6 +63,32 @@ class RemoteModelsTest {
         assertEquals(listOf("Ambient"), filterEntries(entries, "amb").map { it.name })
         assertTrue(filterEntries(entries, "zzz").isEmpty())
         assertEquals(entries, filterEntries(entries, "   "))
+    }
+
+    @Test
+    fun audioFormats_acceptsSupportedExtensionsAndRejectsOthers() {
+        val supported = listOf(
+            "canço.mp3", "CANÇO.MP3", "tema.flac", "tema.FLAC", "tema.m4a", "tema.m4b",
+            "tema.mp4", "tema.aac", "tema.ogg", "tema.oga", "tema.opus", "tema.wav",
+            "tema.mka", "tema.webm"
+        )
+        supported.forEach { assertTrue(it, isSupportedAudioName(it)) }
+
+        val unsupported = listOf("tema.wma", "tema.ape", "tema.aiff", "tema.dsf", "tema.txt", "mp3", ".mp3")
+        unsupported.forEach { assertFalse(it, isSupportedAudioName(it)) }
+    }
+
+    @Test
+    fun audioMimeType_mapsEachExtension() {
+        assertEquals("audio/mpeg", audioMimeTypeFor("/music/tema.mp3"))
+        assertEquals("audio/flac", audioMimeTypeFor("tema.FLAC"))
+        assertEquals("audio/mp4", audioMimeTypeFor("tema.m4a"))
+        assertEquals("audio/aac", audioMimeTypeFor("tema.aac"))
+        assertEquals("audio/ogg", audioMimeTypeFor("tema.ogg"))
+        assertEquals("audio/opus", audioMimeTypeFor("tema.opus"))
+        assertEquals("audio/wav", audioMimeTypeFor("tema.wav"))
+        assertEquals("audio/x-matroska", audioMimeTypeFor("tema.mka"))
+        assertEquals(null, audioMimeTypeFor("tema.wma"))
     }
 
     @Test

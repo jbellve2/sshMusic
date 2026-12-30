@@ -146,7 +146,7 @@ fun ConnectScreen(
                 color = colors.secondaryContainer
             ) {
                 Text(
-                    text = "SSH · SFTP · MP3 en streaming",
+                    text = "SSH · SFTP · àudio en streaming",
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSecondaryContainer,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)

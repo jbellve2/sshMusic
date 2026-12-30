@@ -103,7 +103,7 @@ fun buildBreadcrumbs(path: String): List<Breadcrumb> {
 }
 
 /**
- * Filtra carpetes i MP3 pel nom, ignorant majúscules i accents.
+ * Filtra carpetes i àudio pel nom, ignorant majúscules i accents.
  */
 fun filterEntries(entries: List<RemoteEntry>, query: String): List<RemoteEntry> {
     val needle = query.normalizedForSearch()

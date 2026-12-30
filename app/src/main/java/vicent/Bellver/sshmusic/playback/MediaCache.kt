@@ -12,7 +12,7 @@ import vicent.Bellver.sshmusic.ssh.SshManager
 import java.io.File
 
 /**
- * Còpia en disc (LRU) dels trossos de MP3 que ja s'han llegit per SFTP. ExoPlayer hi va
+ * Còpia en disc (LRU) dels trossos d'àudio que ja s'han llegit per SFTP. ExoPlayer hi va
  * desant tot el que descarrega per endavant, de manera que si es perd la cobertura es pot
  * continuar reproduint des del disc i, més tard, no cal tornar a baixar el que ja és a la còpia.
  *

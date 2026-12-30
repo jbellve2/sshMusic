@@ -7,7 +7,7 @@
 ![Versió: 2.1](https://img.shields.io/badge/Versi%C3%B3-2.1-blue)
 [![Llicència: MIT](https://img.shields.io/badge/Llicència-MIT-yellow.svg)](LICENSE)
 
-Aplicació Android per connectar-se a un servidor **SSH/SFTP** (amb host, usuari, contrasenya i **port configurable**) i reproduir en *streaming* la música **.mp3** que hi tens guardada, sense descarregar-la al telèfon.
+Aplicació Android per connectar-se a un servidor **SSH/SFTP** (amb host, usuari, contrasenya i **port configurable**) i reproduir en *streaming* la música que hi tens guardada (`.mp3`, `.flac`, `.m4a`, `.aac`, `.ogg`, `.opus`, `.wav`, `.mka`…), sense descarregar-la al telèfon.
 
 Feta amb Kotlin, Jetpack Compose, JSch (SSH/SFTP) i Media3/ExoPlayer. Pensada per funcionar a **Android 12 o superior** (`minSdk 31`, `targetSdk 36`).
 
@@ -25,17 +25,17 @@ Feta amb Kotlin, Jetpack Compose, JSch (SSH/SFTP) i Media3/ExoPlayer. Pensada pe
 - Navegació per carpetes SFTP amb:
   - ruta en engrunes clicables i botó per pujar de carpeta;
   - filtre de cerca per nom (ignora majúscules i accents);
-  - només carpetes i fitxers `.mp3` (els fitxers ocults i altres formats no es mostren);
+  - només carpetes i fitxers d'àudio compatibles (`.mp3`, `.flac`, `.m4a`, `.m4b`, `.mp4`, `.aac`, `.ogg`, `.oga`, `.opus`, `.wav`, `.mka`, `.webm`); els fitxers ocults i la resta de formats no es mostren;
   - botó d'actualitzar i gestió d'errors (permisos, carpeta inexistent, connexió perduda…).
-- Reproducció **en streaming per SFTP**: cada lectura obre un canal SFTP independent i comença directament a la posició sol·licitada, de manera que es pot cercar dins del MP3 sense descarregar-lo sencer.
+- Reproducció **en streaming per SFTP**: cada lectura obre un canal SFTP independent i comença directament a la posició sol·licitada, de manera que es pot cercar dins la cançó sense descarregar-la sencera.
 - **Buffer i còpia en disc** per a connexions fluixes: ExoPlayer descarrega fins a **4 minuts per endavant** de la cançó actual i desa al disc (carpeta de memòria cau de l'app, fins a **512 MB**, amb esborrat LRU) tot el que ja ha llegit. Si es perd la cobertura, la reproducció continua des del buffer; els trossos ja desats es poden tornar a reproduir sense xarxa. El reproductor inferior mostra el percentatge de la cançó que ja és al buffer.
-- Cua amb tots els MP3 visibles de la carpeta: anterior, següent, pujar/baixar, barra de progrés, pausa i aturada.
-- **Reproducció aleatòria**: botó per reproduir a l'atzar totes les cançons de la carpeta actual, incloent les de les subcarpetes. El recorregut SFTP es fa en profunditat i en ordre aleatori: comença a sonar de seguida una cançó del primer lot de MP3 trobat i, mentre continua recorrent la resta de carpetes en segon pla, acaba d'omplir la cua amb totes les cançons barrejades. Les caràtules (imatge local o, si no n'hi ha, des d'internet) es carreguen en segon pla a mesura que cada cançó passa a sonar i es redueixen de mida per no superar el límit del Binder amb cues grans. Android Auto també ofereix l'opció «Aleatori» dins de cada carpeta.
+- Cua amb totes les cançons visibles de la carpeta: anterior, següent, pujar/baixar, barra de progrés, pausa i aturada.
+- **Reproducció aleatòria**: botó per reproduir a l'atzar totes les cançons de la carpeta actual, incloent les de les subcarpetes. El recorregut SFTP es fa en profunditat i en ordre aleatori: comença a sonar de seguida una cançó del primer lot trobat i, mentre continua recorrent la resta de carpetes en segon pla, acaba d'omplir la cua amb totes les cançons barrejades. Les caràtules (imatge local o, si no n'hi ha, des d'internet) es carreguen en segon pla a mesura que cada cançó passa a sonar i es redueixen de mida per no superar el límit del Binder amb cues grans. Android Auto també ofereix l'opció «Aleatori» dins de cada carpeta.
 - **Represa de l'última sessió**: es desa la cua, la cançó actual i la posició de reproducció. En tornar a obrir l'app (o el cotxe) i connectar-se al mateix servidor, la mateixa cançó queda preparada i en pausa al punt exacte on s'havia quedat, a punt per continuar amb el botó de reproduir. Si la cançó havia arribat al final, es reprèn des del principi.
 - La cançó que s'està reproduint queda **ressaltada** al llistat.
-- Mostra la **caràtula** de la carpeta (Cover/folder/front/albumart...) quan els MP3 no tenen imatge incrustada.
+- Mostra la **caràtula** de la carpeta (Cover/folder/front/albumart...) quan les cançons no tenen imatge incrustada.
 - **Reproducció en segon pla** amb un servei en primer pla (`MediaLibraryService` / `MediaSessionService`): continua sonant amb la pantalla apagada i apareix a la notificació i als controls multimèdia del sistema.
-- **Android Auto**: l'app apareix a la pantalla de mitjans del cotxe. Des del cotxe es poden navegar les mateixes carpetes SFTP i reproduir-ne els MP3 (amb la cua de la carpeta); els controls del volant i de la pantalla funcionen gràcies a la `MediaLibrarySession`. Si la contrasenya està desada, el servei es pot connectar sol en arrencar des d'Android Auto.
+- **Android Auto**: l'app apareix a la pantalla de mitjans del cotxe. Des del cotxe es poden navegar les mateixes carpetes SFTP i reproduir-ne les cançons (amb la cua de la carpeta); els controls del volant i de la pantalla funcionen gràcies a la `MediaLibrarySession`. Si la contrasenya està desada, el servei es pot connectar sol en arrencar des d'Android Auto.
 - Títol i artista extrets del nom del fitxer (`Artista - Títol.mp3`).
 - Tema clar/fosc amb la paleta de marca de l'app.
 
@@ -72,8 +72,8 @@ Si el telèfon mostra **«No s'ha instal·lat l'aplicació»**:
 2. Introdueix el **servidor** (nom o IP), el **port** (per defecte 22), l'**usuari** i la **contrasenya**.
    - Opcionalment, indica una **carpeta remota** inicial, p. ex. `/home/usuari/Música` o `/mnt/musica`. Si la deixes buida, s'obre la carpeta inicial de l'usuari.
 3. Prem **Connecta**.
-4. Navega fins a la carpeta que contingui els `.mp3` i toca'n un per començar a reproduir.
-   - El botó de cerca filtra carpetes i MP3 dins de la carpeta actual.
+4. Navega fins a la carpeta que contingui les cançons i toca'n una per començar a reproduir.
+   - El botó de cerca filtra carpetes i cançons dins de la carpeta actual.
    - El reproductor inferior permet pausar, passar de pista, cercar dins de la cançó i aturar.
    - Amb el botó de desconnectar (a dalt a la dreta) es tanca la sessió SSH i s'atura la reproducció.
 5. Per aturar la reproducció sense desconnectar, fes servir la «X» del reproductor inferior.
@@ -88,7 +88,7 @@ Passos per activar les **fonts desconegudes** (provat amb Android Auto 18.2.6646
 2. Torna enrere, obre el menú **⋮** → **Configuració per a desenvolupadors** → activa **Fonts desconegudes**.
 3. Comprova-ho a **Personalitza el llançador** (*Customize launcher*): **sshMusic** ja hi ha d'aparèixer; marca'l si no ho està.
 4. Força la detenció d'Android Auto (Configuració → Aplicacions → Android Auto → Força la detenció), reconnecta el telèfon al cotxe (per cable o sense fil) i obre la pantalla de **mitjans** del cotxe.
-5. Tria **sshMusic** a la llista d'apps de mitjans, navega per les carpetes SFTP i tria un MP3. La reproducció continua amb els controls del cotxe i del volant.
+5. Tria **sshMusic** a la llista d'apps de mitjans, navega per les carpetes SFTP i tria una cançó. La reproducció continua amb els controls del cotxe i del volant.
 
 Notes:
 
@@ -107,7 +107,7 @@ Al servidor hi ha d'haver un dimoni SSH amb el subsistema **SFTP** actiu (és el
 - **Clau del servidor**: es desa l'empremta de la clau pública a `ssh_music_known_hosts`. Si canvia, l'app mostra un error i no es connecta. Pots esborrar les claus desades des de la pantalla de connexió (botó «Esborra les claus de servidor desades»).
 - **Còpies de seguretat**: desactivades (`android:allowBackup="false"`, `dataExtractionRules` i `fullBackupContent` sense cap domini inclòs) perquè les dades de connexió no surtin del dispositiu.
 - **Servei de reproducció exportat només per a Android Auto**: el servei s'ha d'exportar perquè Android Auto (una altra app) s'hi pugui enllaçar, però el callback `onConnect` només accepta la mateixa app, els controladors de confiança del sistema i les apps d'Android Auto / Assistència / Gemini (`com.google.android.projection.gearhead`, `com.google.android.googlequicksearchbox`, `com.google.android.carassistant` i `com.google.android.apps.bard`). La resta de connexions es rebutgen.
-- **Àudio i buffer**: els MP3 es llegeixen per SFTP a mesura que sonen i els trossos descarregats es desen en una còpia temporal dins de la carpeta de memòria cau de l'app (`cacheDir/media_cache`, màxim 512 MB, esborrat LRU). Aquesta còpia no conté cap credencial, el sistema la pot esborrar quan necessiti espai i no s'inclou a les còpies de seguretat. Si un fitxer remot canvia amb el mateix nom, es pot reproduir la versió desada fins que surti de la còpia.
+- **Àudio i buffer**: les cançons es llegeixen per SFTP a mesura que sonen i els trossos descarregats es desen en una còpia temporal dins de la carpeta de memòria cau de l'app (`cacheDir/media_cache`, màxim 512 MB, esborrat LRU). Aquesta còpia no conté cap credencial, el sistema la pot esborrar quan necessiti espai i no s'inclou a les còpies de seguretat. Si un fitxer remot canvia amb el mateix nom, es pot reproduir la versió desada fins que surti de la còpia.
 - L'empremta de la clau del servidor es mostra al diàleg de desconnexió.
 
 ## Arquitectura del projecte
@@ -183,7 +183,7 @@ Lint (0 errors exigits):
 
 ## Limitacions conegudes
 
-- Només es reprodueixen fitxers `.mp3`; altres formats d'àudio no es mostren.
+- Només es reprodueixen els formats d'àudio que Media3/ExoPlayer suporta de sèrie (`.mp3`, `.flac`, `.m4a`, `.m4b`, `.mp4`, `.aac`, `.ogg`, `.oga`, `.opus`, `.wav`, `.mka`, `.webm`); formats com `.wma`, `.ape`, `.aiff` o `.dsf` no es mostren.
 - Només autenticació per contrasenya (no s'ha implementat clau privada ni agent SSH).
 - La cua i el punt de reproducció no es conserven en tancar l'app.
 - Els enllaços simbòlics es resolen en llegir la carpeta; els fitxers ocults (començats per `.`) no es mostren.

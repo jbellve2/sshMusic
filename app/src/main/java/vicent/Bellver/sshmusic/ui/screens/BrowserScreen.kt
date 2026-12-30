@@ -212,7 +212,7 @@ fun BrowserScreen(
                     EmptyState(
                         icon = Icons.Rounded.LibraryMusic,
                         title = "Aquesta carpeta no té música",
-                        subtitle = "Aquí no hi ha cap carpeta ni cap fitxer .mp3. " +
+                        subtitle = "Aquí no hi ha cap carpeta ni cap fitxer d'àudio compatible. " +
                             "Prova una altra ubicació o puja de carpeta.",
                         actionLabel = if (canGoUp) "Torna enrere" else null,
                         onAction = if (canGoUp) onNavigateUp else null
@@ -467,7 +467,7 @@ private fun SearchField(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 4.dp),
-        placeholder = { Text("Cerca carpetes o MP3…") },
+        placeholder = { Text("Cerca carpetes o cançons…") },
         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
         trailingIcon = if (filter.isNotEmpty()) {
             {
@@ -493,7 +493,7 @@ private fun EntriesCountRow(
     val folders = entries.count { it.isDirectory }
     val tracks = entries.size - folders
     val text = if (filter.isBlank()) {
-        "${pluralize(folders, "carpeta", "carpetes")} · ${pluralize(tracks, "fitxer MP3", "fitxers MP3")}"
+        "${pluralize(folders, "carpeta", "carpetes")} · ${pluralize(tracks, "cançó", "cançons")}"
     } else {
         "${filtered.size} de ${entries.size} elements"
     }
@@ -773,7 +773,7 @@ private fun NoResultsState(
     EmptyState(
         icon = Icons.Rounded.SearchOff,
         title = "Cap coincidència",
-        subtitle = "No hi ha cap carpeta ni cap MP3 que coincideixi amb «$filter».",
+        subtitle = "No hi ha cap carpeta ni cap cançó que coincideixi amb «$filter».",
         actionLabel = "Esborra la cerca",
         onAction = onClearFilter
     )
