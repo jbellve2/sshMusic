@@ -2,6 +2,8 @@ package vicent.Bellver.sshmusic.ui
 
 import android.app.Application
 import android.content.ComponentName
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -38,6 +40,12 @@ import vicent.Bellver.sshmusic.ssh.RemoteTrack
 import vicent.Bellver.sshmusic.ssh.SshState
 import vicent.Bellver.sshmusic.ssh.filterEntries
 import vicent.Bellver.sshmusic.ssh.parentRemotePath
+import vicent.Bellver.sshmusic.update.GitHubUpdater
+import vicent.Bellver.sshmusic.update.InstallPermissionRequiredException
+import vicent.Bellver.sshmusic.update.UpdateRelease
+import vicent.Bellver.sshmusic.update.UpdateUiState
+import vicent.Bellver.sshmusic.update.isNewerVersion
+import java.io.File
 import java.io.IOException
 import java.util.Locale
 
@@ -102,6 +110,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var randomLoading by mutableStateOf(false)
         private set
     private var randomJob: Job? = null
+
+    private val updater = GitHubUpdater(application)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var updateJob: Job? = null
+    var updateState by mutableStateOf<UpdateUiState>(UpdateUiState.Hidden)
+        private set
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -179,6 +193,106 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 delay(250)
             }
+        }
+    }
+
+    // --- Actualitzacions des de GitHub ----------------------------------------------------
+
+    /**
+     * Comprova l'última release publicada a GitHub; si és més nova que la versió instal·lada,
+     * en descarrega l'APK i obre l'instal·lador del sistema.
+     */
+    fun checkForUpdates() {
+        if (updateState.isBusy) return
+        updateJob?.cancel()
+        updateState = UpdateUiState.Checking
+        updateJob = viewModelScope.launch {
+            try {
+                val currentVersion = updater.currentVersionName()
+                val release = withContext(Dispatchers.IO) { updater.fetchLatestRelease() }
+                if (!isNewerVersion(release.versionName, currentVersion)) {
+                    updateState = UpdateUiState.UpToDate(currentVersion)
+                    return@launch
+                }
+                updateState = UpdateUiState.Downloading(release, 0)
+                val apkFile = withContext(Dispatchers.IO) {
+                    updater.downloadApk(release) { percent ->
+                        mainHandler.post {
+                            val state = updateState
+                            if (state is UpdateUiState.Downloading && state.release == release) {
+                                updateState = state.copy(progressPercent = percent)
+                            }
+                        }
+                    }
+                }
+                if (!isActive) return@launch
+                openUpdateInstaller(release, apkFile)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                updateState = UpdateUiState.Failed(friendlyUpdateError(e))
+            }
+        }
+    }
+
+    private fun openUpdateInstaller(release: UpdateRelease, apkFile: File) {
+        if (!updater.canInstallPackages()) {
+            updateState = UpdateUiState.PermissionRequired(release, apkFile)
+            return
+        }
+        runCatching { updater.openInstaller(apkFile) }
+            .onSuccess { updateState = UpdateUiState.ReadyToInstall(release, apkFile) }
+            .onFailure { error ->
+                updateState = if (error is InstallPermissionRequiredException) {
+                    UpdateUiState.PermissionRequired(release, apkFile)
+                } else {
+                    UpdateUiState.Failed(
+                        error.message ?: "No s'ha pogut obrir l'instal·lador del sistema."
+                    )
+                }
+            }
+    }
+
+    fun openUpdatePermissionSettings() {
+        updater.openInstallPermissionSettings()
+    }
+
+    fun retryInstallUpdate() {
+        val state = updateState
+        when (state) {
+            is UpdateUiState.PermissionRequired -> openUpdateInstaller(state.release, state.apkFile)
+            is UpdateUiState.ReadyToInstall -> openUpdateInstaller(state.release, state.apkFile)
+            else -> Unit
+        }
+    }
+
+    fun onAppResumedForUpdate() {
+        val state = updateState
+        if (state is UpdateUiState.PermissionRequired && updater.canInstallPackages()) {
+            openUpdateInstaller(state.release, state.apkFile)
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (updateState.isBusy) return
+        updateState = UpdateUiState.Hidden
+    }
+
+    private fun friendlyUpdateError(error: Throwable): String {
+        val message = generateSequence(error) { it.cause }
+            .mapNotNull { it.message }
+            .firstOrNull { it.isNotBlank() }
+            ?: error.javaClass.simpleName
+        val lower = message.lowercase(Locale.ROOT)
+        return when {
+            "unable to resolve host" in lower ||
+                "unknownhost" in lower ||
+                "no address associated" in lower ||
+                "failed to connect" in lower ->
+                "No s'ha pogut connectar amb GitHub. Comprova la connexió a internet."
+            "timeout" in lower || "timed out" in lower ->
+                "Temps d'espera exhaurit en connectar amb GitHub."
+            else -> message
         }
     }
 

@@ -4,7 +4,7 @@
 [![Plataforma: Android 12+](https://img.shields.io/badge/Plataforma-Android%2012%2B%20(API%2031%2B)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Android Auto](https://img.shields.io/badge/Android%20Auto-compatible-4285F4)](#android-auto)
 [![Compilació: Gradle](https://img.shields.io/badge/Compilació-Gradle-02303A?logo=gradle&logoColor=white)](#compilació)
-![Versió: 2.1](https://img.shields.io/badge/Versi%C3%B3-2.1-blue)
+![Versió: 2.2](https://img.shields.io/badge/Versi%C3%B3-2.2-blue)
 [![Llicència: MIT](https://img.shields.io/badge/Llicència-MIT-yellow.svg)](LICENSE)
 
 Aplicació Android per connectar-se a un servidor **SSH/SFTP** (amb host, usuari, contrasenya i **port configurable**) i reproduir en *streaming* la música que hi tens guardada (`.mp3`, `.flac`, `.m4a`, `.aac`, `.ogg`, `.opus`, `.wav`, `.mka`…), sense descarregar-la al telèfon.
@@ -28,8 +28,9 @@ Feta amb Kotlin, Jetpack Compose, JSch (SSH/SFTP) i Media3/ExoPlayer. Pensada pe
   - només carpetes i fitxers d'àudio compatibles (`.mp3`, `.flac`, `.m4a`, `.m4b`, `.mp4`, `.aac`, `.ogg`, `.oga`, `.opus`, `.wav`, `.mka`, `.webm`); els fitxers ocults i la resta de formats no es mostren;
   - botó d'actualitzar i gestió d'errors (permisos, carpeta inexistent, connexió perduda…).
 - Reproducció **en streaming per SFTP**: cada lectura obre un canal SFTP independent i comença directament a la posició sol·licitada, de manera que es pot cercar dins la cançó sense descarregar-la sencera.
-- **Buffer i còpia en disc** per a connexions fluixes: en segon pla es **descarrega sencera la cançó actual i la següent de la cua** (com el buffer de Spotify) a la carpeta de memòria cau de l'app, fins a **512 MB**, amb esborrat LRU. Tot el que es reprodueix queda desat al disc, de manera que es poden continuar escoltant sense cobertura. El reproductor inferior mostra el percentatge de la cançó que ja és al buffer.
+- **Buffer i còpia en disc** per a connexions fluixes: en segon pla es **descarrega sencera la cançó actual i la següent de la cua** a la carpeta de memòria cau de l'app, fins a **512 MB**, amb esborrat LRU. Tot el que es reprodueix queda desat al disc, de manera que es poden continuar escoltant sense cobertura. El reproductor inferior mostra el percentatge de la cançó que ja és al buffer.
 - **Recàrrega manual després d'un error**: quan apareix un error de reproducció (p. ex. «Source error» en quedar-se sense cobertura), el reproductor mostra un botó **«Recarrega»** que torna a connectar la sessió SSH i recarrega la pista a la mateixa posició, sense haver de reiniciar l'app ni desendollar el cotxe. La sessió SSH es conserva encara que falli una reconnexió transitòria.
+- **Actualitzacions des de GitHub**: el botó d'actualitzacions (a la capçalera del navegador i a la pantalla de connexió) consulta l'última release publicada al GitHub del projecte, en descarrega automàticament l'APK si és més nova i obre l'instal·lador del sistema. La primera vegada cal permetre la instal·lació d'aplicacions desconegudes per a sshMusic; després n'hi ha prou amb confirmar el diàleg d'Android.
 - Cua amb totes les cançons visibles de la carpeta: anterior, següent, pujar/baixar, barra de progrés, pausa i aturada.
 - **Reproducció aleatòria**: botó per reproduir a l'atzar totes les cançons de la carpeta actual, incloent les de les subcarpetes. El recorregut SFTP es fa en profunditat i en ordre aleatori: comença a sonar de seguida una cançó del primer lot trobat i, mentre continua recorrent la resta de carpetes en segon pla, acaba d'omplir la cua amb totes les cançons barrejades. Les caràtules (imatge local o, si no n'hi ha, des d'internet) es carreguen en segon pla a mesura que cada cançó passa a sonar i es redueixen de mida per no superar el límit del Binder amb cues grans. Android Auto també ofereix l'opció «Aleatori» dins de cada carpeta.
 - **Represa de l'última sessió**: es desa la cua, la cançó actual i la posició de reproducció. En tornar a obrir l'app (o el cotxe) i connectar-se al mateix servidor, la mateixa cançó queda preparada i en pausa al punt exacte on s'havia quedat, a punt per continuar amb el botó de reproduir. Si la cançó havia arribat al final, es reprèn des del principi.
@@ -109,6 +110,7 @@ Al servidor hi ha d'haver un dimoni SSH amb el subsistema **SFTP** actiu (és el
 - **Còpies de seguretat**: desactivades (`android:allowBackup="false"`, `dataExtractionRules` i `fullBackupContent` sense cap domini inclòs) perquè les dades de connexió no surtin del dispositiu.
 - **Servei de reproducció exportat només per a Android Auto**: el servei s'ha d'exportar perquè Android Auto (una altra app) s'hi pugui enllaçar, però el callback `onConnect` només accepta la mateixa app, els controladors de confiança del sistema i les apps d'Android Auto / Assistència / Gemini (`com.google.android.projection.gearhead`, `com.google.android.googlequicksearchbox`, `com.google.android.carassistant` i `com.google.android.apps.bard`). La resta de connexions es rebutgen.
 - **Àudio i buffer**: les cançons es llegeixen per SFTP a mesura que sonen i els trossos descarregats es desen en una còpia temporal dins de la carpeta de memòria cau de l'app (`cacheDir/media_cache`, màxim 512 MB, esborrat LRU). Aquesta còpia no conté cap credencial, el sistema la pot esborrar quan necessiti espai i no s'inclou a les còpies de seguretat. Si un fitxer remot canvia amb el mateix nom, es pot reproduir la versió desada fins que surti de la còpia.
+- **Actualitzacions**: l'app només es connecta a l'API pública de GitHub (`api.github.com`) i a l'enllaç de descàrrega de l'APK de l'última release; no envia cap dada personal. Els APK descarregats es guarden temporalment a `cacheDir/updates`, es comprova que el paquet sigui `vicent.Bellver.sshmusic` i es comparteixen amb l'instal·lador del sistema mitjançant un `FileProvider` restringit a aquesta carpeta. Cal el permís `REQUEST_INSTALL_PACKAGES`, que l'usuari autoritza des de la configuració d'Android.
 - L'empremta de la clau del servidor es mostra al diàleg de desconnexió.
 
 ## Arquitectura del projecte
@@ -125,14 +127,19 @@ app/src/main/java/vicent/Bellver/sshmusic/
 ├── playback/
 │   ├── PlaybackService.kt          # MediaLibraryService + ExoPlayer en primer pla
 │   ├── AutoLibraryCallback.kt      # Biblioteca navegable per a Android Auto
-│   ├── MediaCache.kt               # Còpia en disc (LRU, 512 MB) del buffer
+│   ├── MediaCache.kt               # Còpia en disc (LRU, 512 MB) i descàrrega anticipada
 │   ├── SftpDataSource.kt           # Font de dades Media3 que llegeix per SFTP
 │   └── TrackMetadata.kt            # Artista/títol i URI sshmusic://
+├── update/
+│   ├── GitHubUpdater.kt            # Consulta l'última release de GitHub i baixa l'APK
+│   ├── UpdateUiState.kt            # Estats del diàleg d'actualització
+│   └── VersionUtils.kt             # Comparació de versions
 └── ui/
-    ├── MainViewModel.kt            # Estat de connexió, navegació i reproductor
+    ├── MainViewModel.kt            # Estat de connexió, navegació, reproductor i actualitzacions
     ├── screens/ConnectScreen.kt    # Pantalla de connexió
     ├── screens/BrowserScreen.kt    # Explorador de carpetes i cua
     ├── components/MiniPlayer.kt    # Reproductor inferior
+    ├── components/UpdateDialog.kt  # Diàleg de comprovació, descàrrega i instal·lació
     └── theme/                      # Tema Material 3
 ```
 
@@ -140,6 +147,7 @@ app/src/main/java/vicent/Bellver/sshmusic/
 - **Media3 ExoPlayer + MediaLibrarySession**: reproducció, cua, audio focus, notificació, segon pla i biblioteca per a Android Auto.
 - **SftpDataSource**: implementa `DataSource` de Media3. ExoPlayer demana una posició i una mida, i la font obre un `ChannelSftp` nou amb `get(path, monitor, offset)`.
 - **CacheDataSource + SimpleCache**: embolcalla `SftpDataSource` per desar al disc el que es descarrega; el servei descarrega anticipadament sencers la pista actual i la següent amb `CacheWriter`, i `DefaultLoadErrorHandlingPolicy` reintenta fins a 10 vegades amb esperes de fins a 5 s si cau la connexió.
+- **Actualitzacions**: `GitHubUpdater` consulta `https://api.github.com/repos/jbellve2/sshMusic/releases/latest`, compara el `tag_name` amb `versionName`, descarrega l'asset `.apk` i l'obre amb `FileProvider` + `ACTION_VIEW` perquè l'instal·lador del sistema demani confirmació.
 - **Android Auto**: `MediaLibraryService` amb els filtres `androidx.media3.session.MediaLibraryService` i `android.media.browse.MediaBrowserService`, `res/xml/automotive_app_desc.xml` declarat amb la metadada `com.google.android.gms.car.application`, icona d'atribució (`androidx.car.app.TintableAttributionIcon`) i color d'accent (`com.google.android.gms.car.application.theme`). Els registres de diagnòstic surten amb l'etiqueta `SshMusicAuto`.
 
 ## Compilació
@@ -191,6 +199,7 @@ Lint (0 errors exigits):
 - Si el servidor canvia de clau, cal esborrar les claus desades manualment abans de tornar a connectar.
 - La descàrrega anticipada cobreix la cançó actual i la següent de la cua; si la cobertura es perd abans que s'acabin de descarregar (cançons molt llargues o xarxa molt lenta), caldrà prémer «Recarrega» quan torni la connexió.
 - La cerca per veu d'Android Auto no està implementada: es navega per carpetes i es reprodueix des de la biblioteca.
+- L'actualització des de GitHub requereix que la release `latest` tingui un APK adjunt i que l'usuari confirmi la instal·lació al diàleg del sistema; a més, l'APK nou ha d'estar signat amb la mateixa clau que l'instal·lat. L'API de GitHub sense autenticar permet 60 consultes per hora i IP.
 - Les apps instal·lades fora de Google Play depenen de l'opció «Fonts desconegudes» d'Android Auto i de la validació d'apps del sistema; Android Auto 18.x pot amagar-les temporalment per una cursa interna (vegeu la secció d'Android Auto).
 - S'ha provat en un cotxe real amb Android Auto 18.2.664664 (cal activar «Fonts desconegudes» perquè l'app aparegui); no s'ha provat en emulador ni en altres versions d'Android Auto.
 

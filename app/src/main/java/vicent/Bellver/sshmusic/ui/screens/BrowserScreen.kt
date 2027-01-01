@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -110,7 +111,8 @@ fun BrowserScreen(
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     onStopPlayback: () -> Unit,
-    onRetryPlayback: () -> Unit
+    onRetryPlayback: () -> Unit,
+    onCheckUpdates: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val entries = browser.entries
@@ -142,6 +144,7 @@ fun BrowserScreen(
                 randomLoading = randomLoading,
                 onPlayRandom = onPlayRandom,
                 onRefresh = onRefresh,
+                onCheckUpdates = onCheckUpdates,
                 onDisconnectRequest = { showDisconnectDialog = true }
             )
         },
@@ -315,6 +318,7 @@ private fun BrowserHeader(
     randomLoading: Boolean,
     onPlayRandom: () -> Unit,
     onRefresh: () -> Unit,
+    onCheckUpdates: () -> Unit,
     onDisconnectRequest: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -379,6 +383,9 @@ private fun BrowserHeader(
             }
             IconButton(onClick = onRefresh, enabled = !isLoading) {
                 Icon(Icons.Rounded.Refresh, contentDescription = "Actualitza la carpeta")
+            }
+            IconButton(onClick = onCheckUpdates) {
+                Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = "Busca actualitzacions")
             }
             IconButton(onClick = onDisconnectRequest) {
                 Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Desconnecta")

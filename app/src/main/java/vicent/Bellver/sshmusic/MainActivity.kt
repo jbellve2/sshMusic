@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,10 +18,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import vicent.Bellver.sshmusic.ssh.SshState
 import vicent.Bellver.sshmusic.ui.MainViewModel
+import vicent.Bellver.sshmusic.ui.components.UpdateDialog
 import vicent.Bellver.sshmusic.ui.screens.BrowserScreen
 import vicent.Bellver.sshmusic.ui.screens.ConnectScreen
 import vicent.Bellver.sshmusic.ui.theme.SshMusicTheme
@@ -40,8 +45,21 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SshMusicRoot(viewModel: MainViewModel = viewModel()) {
     val sshState by viewModel.sshState.collectAsStateWithLifecycle()
+    val updateState = viewModel.updateState
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var notificationPermissionAsked by rememberSaveable { mutableStateOf(false) }
+
+    // En tornar de la configuració de permisos, continua automàticament la instal·lació.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.onAppResumedForUpdate()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { /* Si es denega, la reproducció continua funcionant. */ }
@@ -87,7 +105,8 @@ private fun SshMusicRoot(viewModel: MainViewModel = viewModel()) {
                 onNext = viewModel::nextTrack,
                 onSeek = viewModel::seekTo,
                 onStopPlayback = viewModel::stopPlayback,
-                onRetryPlayback = viewModel::retryPlayback
+                onRetryPlayback = viewModel::retryPlayback,
+                onCheckUpdates = viewModel::checkForUpdates
             )
         }
 
@@ -99,8 +118,17 @@ private fun SshMusicRoot(viewModel: MainViewModel = viewModel()) {
                 knownHostsNotice = viewModel.knownHostsNotice,
                 onFormChange = viewModel::updateForm,
                 onConnect = viewModel::connect,
-                onClearKnownHosts = viewModel::clearKnownHosts
+                onClearKnownHosts = viewModel::clearKnownHosts,
+                onCheckUpdates = viewModel::checkForUpdates
             )
         }
     }
+
+    UpdateDialog(
+        state = updateState,
+        onDismiss = viewModel::dismissUpdateDialog,
+        onRetryCheck = viewModel::checkForUpdates,
+        onOpenPermissionSettings = viewModel::openUpdatePermissionSettings,
+        onRetryInstall = viewModel::retryInstallUpdate
+    )
 }

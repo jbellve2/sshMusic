@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -77,7 +78,8 @@ fun ConnectScreen(
     knownHostsNotice: String?,
     onFormChange: (ConnectionForm) -> Unit,
     onConnect: () -> Unit,
-    onClearKnownHosts: () -> Unit
+    onClearKnownHosts: () -> Unit,
+    onCheckUpdates: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
@@ -353,6 +355,19 @@ fun ConnectScreen(
             }
 
             Spacer(Modifier.height(12.dp))
+
+            TextButton(
+                onClick = onCheckUpdates,
+                enabled = !isConnecting
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdateAlt,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Comprova actualitzacions")
+            }
 
             TextButton(
                 onClick = { showClearHostsDialog = true },
