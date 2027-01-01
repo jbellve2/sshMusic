@@ -216,7 +216,7 @@ fun MiniPlayer(
                         onClick = onRetry,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                     ) {
-                        Text("Reintenta")
+                        Text("Recarrega")
                     }
                     IconButton(onClick = onStop, modifier = Modifier.size(34.dp)) {
                         Icon(

@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheKeyFactory
+import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import vicent.Bellver.sshmusic.ssh.SshManager
@@ -29,7 +31,7 @@ class MediaCache @UnstableApi constructor(context: Context) {
     )
 
     @UnstableApi
-    fun dataSourceFactory(sshManager: SshManager): DataSource.Factory {
+    private fun cacheDataSourceFactory(sshManager: SshManager): CacheDataSource.Factory {
         val keyFactory = CacheKeyFactory { dataSpec ->
             "${sshManager.cacheScope()}|${dataSpec.uri}"
         }
@@ -38,6 +40,24 @@ class MediaCache @UnstableApi constructor(context: Context) {
             .setUpstreamDataSourceFactory(SftpDataSource.Factory(sshManager))
             .setCacheKeyFactory(keyFactory)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    }
+
+    @UnstableApi
+    fun dataSourceFactory(sshManager: SshManager): DataSource.Factory =
+        cacheDataSourceFactory(sshManager)
+
+    /**
+     * Crea un escriptor per descarregar sencer [remotePath] a la còpia en disc, saltant els
+     * trossos que ja hi són. El cridador ha d'executar [CacheWriter.cache] en un fil de fons;
+     * per aturar-lo es pot cridar [CacheWriter.cancel] des de qualsevol fil.
+     */
+    @UnstableApi
+    fun createPrefetchWriter(sshManager: SshManager, remotePath: String): CacheWriter {
+        val dataSource = cacheDataSourceFactory(sshManager).createDataSourceForDownloading()
+        val dataSpec = DataSpec.Builder()
+            .setUri(sftpTrackUri(remotePath))
+            .build()
+        return CacheWriter(dataSource, dataSpec, /* temporaryBuffer = */ null, /* progressListener = */ null)
     }
 
     @UnstableApi

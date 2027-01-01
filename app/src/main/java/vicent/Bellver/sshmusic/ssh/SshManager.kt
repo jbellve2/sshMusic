@@ -65,19 +65,40 @@ class SshManager(context: Context) {
      */
     fun ensureConnectedFromSaved(): Boolean {
         if (isSessionReady()) return true
+        val request = savedConnectionRequest() ?: return false
+        return ensureConnected(request)
+    }
+
+    /**
+     * Tanca la sessió actual (encara que JSch la cregui viva) i torna a connectar amb les
+     * mateixes credencials. Serveix perquè el botó de recarregar pugui recuperar la
+     * reproducció quan torna la cobertura, sense haver de reiniciar l'app.
+     *
+     * És una operació bloquejant: cal cridar-la des d'un fil d'entrada/sortida.
+     */
+    fun reconnectNow(): Boolean = synchronized(connectLock) {
+        val active = credentials ?: savedConnectionRequest() ?: return@synchronized false
+        cleanupCurrent()
+        try {
+            reconnectLocked(active)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun savedConnectionRequest(): ConnectionRequest? {
         val saved = settingsStore.loadForm()
         val host = saved.host.trim().removePrefix("ssh://").trim().trimEnd('/')
         val port = saved.port.toIntOrNull()?.takeIf { it in 1..65535 } ?: 22
         val username = saved.username.trim()
-        if (host.isBlank() || username.isBlank() || saved.password.isEmpty()) return false
-        return ensureConnected(
-            ConnectionRequest(
-                host = host,
-                port = port,
-                username = username,
-                password = saved.password,
-                startPath = saved.remotePath.trim()
-            )
+        if (host.isBlank() || username.isBlank() || saved.password.isEmpty()) return null
+        return ConnectionRequest(
+            host = host,
+            port = port,
+            username = username,
+            password = saved.password,
+            startPath = saved.remotePath.trim()
         )
     }
 
@@ -257,6 +278,7 @@ class SshManager(context: Context) {
             activeSession.openChannel("sftp") as ChannelSftp
         } catch (e: Exception) {
             runCatching { activeSession.disconnect() }
+            cleanupCurrent()
             throw IOException("S'ha perdut la connexió amb el servidor.", e)
         }
 
@@ -265,6 +287,7 @@ class SshManager(context: Context) {
         } catch (e: Exception) {
             runCatching { channel.disconnect() }
             runCatching { activeSession.disconnect() }
+            cleanupCurrent()
             throw IOException("S'ha perdut la connexió amb el servidor.", e)
         }
 
@@ -368,9 +391,9 @@ class SshManager(context: Context) {
             }
         } catch (e: Exception) {
             cleanupCurrent()
-            credentials = null
+            // Es conserven les credencials i l'estat perquè una caiguda transitòria de
+            // cobertura no obligui a reiniciar l'app: el proper intent tornarà a connectar.
             val message = friendlyConnectMessage(e, active)
-            _state.value = SshState.Failed(message)
             throw IOException(message, e)
         }
     }

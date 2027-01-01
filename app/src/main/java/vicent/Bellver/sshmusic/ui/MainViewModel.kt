@@ -517,13 +517,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         playerState = playerState.copy(positionMs = target, errorMessage = null)
     }
 
+    /**
+     * Recarrega la reproducció quan l'usuari prem «Recarrega» després d'un error (p. ex.
+     * «Source error» per manca de cobertura). Torna a connectar la sessió SSH i reconstrueix
+     * la font de mitjans a la mateixa pista i posició, de manera que no cal reiniciar l'app.
+     */
     fun retryPlayback() {
         val c = controller ?: return
-        if (c.mediaItemCount == 0) return
+        val count = c.mediaItemCount
+        if (count == 0) return
+        val index = c.currentMediaItemIndex.takeIf { it in 0 until count } ?: 0
+        val position = c.currentPosition.coerceAtLeast(0L)
+        val items = (0 until count).map { c.getMediaItemAt(it) }
+
         playbackError = null
-        c.prepare()
-        c.play()
-        syncPlayerState()
+        playerState = playerState.copy(isBuffering = true, errorMessage = null)
+        viewModelScope.launch {
+            // La reconnexió és bloquejant i, si la cobertura encara no ha tornat, no passa res:
+            // es torna a provar cada cop que l'usuari prem el botó.
+            withContext(Dispatchers.IO) { sshManager.reconnectNow() }
+            val current = controller ?: return@launch
+            if (current.mediaItemCount == 0) return@launch
+            playbackError = null
+            runCatching {
+                current.stop()
+                current.setMediaItems(items, index, position)
+                current.prepare()
+                current.play()
+            }.onFailure { error ->
+                playbackError = error.message ?: "No s'ha pogut recarregar la reproducció."
+            }
+            syncPlayerState()
+        }
     }
 
     fun stopPlayback() {

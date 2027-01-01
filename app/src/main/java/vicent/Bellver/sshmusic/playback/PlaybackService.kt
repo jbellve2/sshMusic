@@ -11,7 +11,9 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -64,6 +66,15 @@ class PlaybackService : MediaLibraryService() {
     private val artworkCache = LruCache<String, ByteArray>(32)
     private val emptyCover = ByteArray(0)
 
+    // Descàrrega anticipada de la cançó actual i de la següent a la còpia en disc.
+    private var prefetchExecutor: ExecutorService? = null
+    private val prefetchGeneration = AtomicInteger(0)
+    @UnstableApi
+    @Volatile
+    private var prefetchWriter: CacheWriter? = null
+    @Volatile
+    private var prefetchSignature: String? = null
+
     // Només aquests mètodes fan servir APIs marcades com a @UnstableApi per Media3
     // (còpia en disc, LoadControl, biblioteca i SftpDataSource). La resta de la classe és
     // estable, perquè MainViewModel pugui referenciar PlaybackService sense opt-in.
@@ -82,6 +93,9 @@ class PlaybackService : MediaLibraryService() {
         playbackStateStore = PlaybackStateStore(this)
         sshManager = app.sshManager
         artworkExecutor = Executors.newFixedThreadPool(3)
+        prefetchExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "sshMusic-prefetch").apply { isDaemon = true }
+        }
 
         // Buffer generós: descarrega fins a 4 minuts per endavant (i els desa a la còpia en
         // disc) per poder continuar escoltant si es perd la cobertura.
@@ -108,9 +122,21 @@ class PlaybackService : MediaLibraryService() {
             .setSeekForwardIncrementMs(10_000)
             .build()
         player.addListener(object : Player.Listener {
+            @UnstableApi
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 updateCurrentArtwork(player, mediaItem)
                 persistPlaybackState(player, includeQueue = true)
+                schedulePrefetch(player)
+            }
+
+            @UnstableApi
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                schedulePrefetch(player)
+            }
+
+            @UnstableApi
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) schedulePrefetch(player)
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
@@ -181,6 +207,9 @@ class PlaybackService : MediaLibraryService() {
         artworkExecutor?.shutdownNow()
         artworkExecutor = null
         artworkCache.evictAll()
+        cancelPrefetch()
+        prefetchExecutor?.shutdownNow()
+        prefetchExecutor = null
         ioExecutor?.shutdownNow()
         ioExecutor = null
         mediaCache?.release()
@@ -188,6 +217,84 @@ class PlaybackService : MediaLibraryService() {
         playbackStateStore = null
         sshManager = null
         super.onDestroy()
+    }
+
+    // Descarrega sencera la cançó actual i la següent a la còpia en disc, de manera que es
+    // puguin continuar escoltant sense cobertura (com el buffer de Spotify).
+    @UnstableApi
+    private fun schedulePrefetch(player: Player) {
+        val cache = mediaCache ?: return
+        val manager = sshManager ?: return
+        val executor = prefetchExecutor ?: return
+        val count = player.mediaItemCount
+        val index = player.currentMediaItemIndex
+        if (count == 0 || index !in 0 until count) return
+
+        val targets = ArrayList<String>(2)
+        fun addTarget(position: Int) {
+            if (position !in 0 until count) return
+            val id = player.getMediaItemAt(position).mediaId
+            if (id.startsWith("/") && isSupportedAudioName(id) && id !in targets) {
+                targets += id
+            }
+        }
+        addTarget(index)
+        addTarget(index + 1)
+        if (targets.isEmpty()) return
+
+        val signature = targets.joinToString("|")
+        if (signature == prefetchSignature) return
+        cancelPrefetch()
+        prefetchSignature = signature
+        val generation = prefetchGeneration.get()
+
+        executor.execute {
+            var failed = false
+            try {
+                for (path in targets) {
+                    if (prefetchGeneration.get() != generation) return@execute
+                    val writer = runCatching { cache.createPrefetchWriter(manager, path) }
+                        .getOrNull()
+                    if (writer == null) {
+                        failed = true
+                        break
+                    }
+                    prefetchWriter = writer
+                    try {
+                        writer.cache()
+                    } catch (e: Exception) {
+                        if (prefetchGeneration.get() == generation) {
+                            Log.d(TAG, "No s'ha pogut descarregar per endavant $path", e)
+                        }
+                        failed = true
+                        break
+                    } finally {
+                        if (prefetchWriter === writer) prefetchWriter = null
+                    }
+                }
+            } finally {
+                if (prefetchGeneration.get() == generation && failed) {
+                    prefetchSignature = null
+                    schedulePrefetchRetry(generation)
+                }
+            }
+        }
+    }
+
+    @UnstableApi
+    private fun schedulePrefetchRetry(generation: Int) {
+        mainHandler.postDelayed({
+            if (prefetchGeneration.get() != generation) return@postDelayed
+            val player = librarySession?.player ?: return@postDelayed
+            if (player.playbackState == Player.STATE_READY) schedulePrefetch(player)
+        }, PREFETCH_RETRY_MS)
+    }
+
+    @UnstableApi
+    private fun cancelPrefetch() {
+        prefetchGeneration.incrementAndGet()
+        prefetchWriter?.cancel()
+        prefetchWriter = null
     }
 
     // Desa la cua (quan canvia) i la pista/posició actuals per poder reprendre la sessió
@@ -315,5 +422,6 @@ class PlaybackService : MediaLibraryService() {
         const val NOTIFICATION_CHANNEL_ID = "sshmusic_playback"
         private const val TAG = "SshMusicAuto"
         private const val PERSIST_INTERVAL_MS = 1_000L
+        private const val PREFETCH_RETRY_MS = 30_000L
     }
 }
